@@ -1,0 +1,178 @@
+#![dialect(Rust)]
+// SPDX-License-Identifier: Apache-2.0
+// A batch of typed frames in, one finding and a disposition per fact out.
+// No clock, credentials, database, target client or dispatcher.
+
+use std::io::{Read, Write};
+
+fn header(h: &[u32; 32]) -> bool {
+    if h[0] != 0x4d570001 || h[1] < 1 || h[1] > 2 || h[31] > 128 { return false; }
+    let mut i = 2;
+    while i <= 30 {
+        if h[i] == 0 { return false; }
+        i += 1;
+    }
+    h[7] != h[8] && h[9] != h[26] && h[16] != h[23] && h[12] <= h[13]
+        && h[14] >= h[12] && h[15] > h[12] && h[30] <= 120000
+}
+
+// Codes 0..3 are states. 4 pending, 5 wrong scope, 6 untrusted,
+// 7 invalid time, 8 wrong evidence class, 9 mismatched identity,
+// 10 revision drift, 11 duplicate source id with different content.
+fn admissible(h: &[u32; 32], f: &[u32; 32]) -> u32 {
+    let slot = f[0];
+    if slot == 0 || slot > 15 || (h[1] == 1 && slot > 9) || (h[1] == 2 && slot < 9) { return 8; }
+    if warden::authority(slot, f[1], f[2], f[3]) != 1 || f[29] != h[27] || f[30] == 0 { return 6; }
+    if f[4] != h[2] || f[5] != h[3] || f[6] != h[4] || f[7] != h[5]
+        || f[8] != h[6] || f[11] != h[10] || f[18] != h[18] || f[22] != h[21]
+        || f[23] != h[22] || f[24] != h[24] || f[25] != h[25] || f[26] != h[20] { return 5; }
+    if warden::clock_ok(f[15], f[13], f[14], h[14], f[16], f[27]) != 1 { return 7; }
+    if f[28] != h[17] || f[31] != h[28] { return 9; }
+    if slot == 3 || slot == 6 {
+        if f[9] != h[8] || f[17] != h[23] || f[10] != h[26] { return 9; }
+    } else {
+        if f[9] != h[7] { return 9; }
+        if slot == 8 {
+            if f[10] == h[9] || f[10] == 0 || f[17] == h[16] || f[17] == 0 { return 9; }
+        } else if f[10] != h[9] || f[17] != h[16] { return 9; }
+    }
+    if f[12] != h[11] {
+        if slot == 15 && f[12] != 0 && f[15] == h[12] { return 2; }
+        return 10;
+    }
+    if slot == 9 || slot == 1 {
+        if slot == 1 && f[19] == 3 { return 4; }
+        if slot == 1 && f[15] != h[12] { return 7; }
+        if slot == 9 && f[15] > h[12] { return 7; }
+        if f[19] == 1 && f[20] == 1 { return 1; }
+        if f[19] == 2 && f[20] == 2 { return 2; }
+        return 0;
+    }
+    if slot <= 8 {
+        if f[15] != f[13] { return 7; }
+        return warden::access(slot, f[13], h[12], h[13], h[15], f[19], f[20]);
+    }
+    if slot == 14 && f[21] != h[29] { return 9; }
+    if slot == 15 && f[15] != h[12] { return 7; }
+    warden::payment(slot, f[15], h[12], f[19], f[20], f[21], h[7], h[19])
+}
+
+fn row(bytes: &[u8], start: usize) -> [u32; 32] {
+    let mut words = [0u32; 32];
+    let mut j = 0;
+    while j < 32 {
+        let p = start + 4 * j;
+        words[j] = u32::from_le_bytes([bytes[p], bytes[p+1], bytes[p+2], bytes[p+3]]);
+        j += 1;
+    }
+    words
+}
+
+fn same(a: &[u32; 32], b: &[u32; 32]) -> bool {
+    let mut k = 0;
+    while k < 32 {
+        if a[k] != b[k] { return false; }
+        k += 1;
+    }
+    true
+}
+
+fn evaluate(h: &[u32; 32], data: &[u8], start: usize, out: &mut Vec<u8>) {
+    let mut states = [0u32; 24];
+    let mut trace = [0u32; 128];
+    let mut pending = 0;
+    let mut conflict = 0;
+    let mut violation = 0;
+    let mut earliest = h[14];
+    let mut latest = 0;
+    let mut count = 0;
+    let mut i = 0;
+    while i < h[31] as usize {
+        let f = row(data, start + i * 128);
+        let mut value = admissible(h, &f);
+        let mut j = 0;
+        while j < i {
+            let prev = row(data, start + j * 128);
+            if f[1] == prev[1] && f[30] == prev[30] && !same(&f, &prev) {
+                value = 11;
+                conflict = 1;
+            }
+            j += 1;
+        }
+        trace[i] = value;
+        let slot = f[0] as usize;
+        if value == 4 { pending = 1; }
+        if value == 1 || value == 2 {
+            states[slot] = warden::join(states[slot], value);
+            if states[slot] == 3 { conflict = 1; }
+            if slot == 4 || slot == 5 {
+                if value == 2 { states[21] = 1; }
+                if slot == 4 && value == 1 && (states[17] == 0 || f[13] < states[17]) {
+                    states[17] = f[13];
+                }
+            }
+            if slot >= 4 && slot <= 7 && value == 1 {
+                if f[13] < earliest { earliest = f[13]; }
+                if f[13] > latest { latest = f[13]; }
+                count += 1;
+            }
+            if value == 2 && (slot == 10 || slot == 11 || slot == 14 || slot == 15) {
+                violation = 1;
+            }
+        } else if value != 4 { states[19] += 1; }
+        if (slot == 2 && value == 1) || (slot == 4 && f[19] == 1 && f[20] == 1 && (value == 0 || value == 2)) {
+            if f[13] > states[18] && f[13] >= h[12] && f[13] < h[15] { states[18] = f[13]; }
+            if slot == 2 && value == 1 && f[13] > states[18] { states[18] = f[13]; }
+        }
+        i += 1;
+    }
+    states[20] = conflict;
+    states[22] = violation;
+    states[23] = pending;
+    if h[1] == 1 {
+        let mut ok = warden::both(states[2], states[3]);
+        ok = warden::both(ok, states[6]);
+        ok = warden::both(ok, states[7]);
+        ok = warden::both(ok, states[9]);
+        if count == 0 || latest < earliest || latest - earliest > h[30] { ok = 0; }
+        if states[18] >= states[17] && states[17] != 0 && states[21] == 0 { ok = 0; }
+        states[16] = warden::withdrawal(states[1], pending, ok, states[4], states[5],
+            states[8], states[21], conflict);
+    } else {
+        let mut ok = warden::both(states[9], states[10]);
+        ok = warden::both(ok, states[11]);
+        ok = warden::both(ok, states[14]);
+        ok = warden::both(ok, states[15]);
+        states[16] = warden::transaction(ok, states[12], states[13], violation, conflict);
+    }
+    i = 0;
+    while i < 24 { out.extend_from_slice(&states[i].to_le_bytes()); i += 1; }
+    i = 0;
+    while i < h[31] as usize { out.extend_from_slice(&trace[i].to_le_bytes()); i += 1; }
+}
+
+// Batches are atomic. Reject truncation and malformed headers before output.
+fn main() {
+    let mut data = Vec::new();
+    let mut buf = [0u8; 4096];
+    let mut input = std::io::stdin();
+    loop {
+        let n = input.read(&mut buf).unwrap();
+        if n == 0 { break; }
+        assert!(data.len() + n <= 4194304);
+        data.extend_from_slice(&buf[..n]);
+    }
+    assert!(data.len() > 0 && data.len() % 128 == 0);
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < data.len() {
+        let h = row(&data, start);
+        assert!(header(&h));
+        start += 128;
+        let end = start + 128 * h[31] as usize;
+        assert!(end <= data.len());
+        evaluate(&h, &data, start, &mut out);
+        start = end;
+    }
+    std::io::stdout().write_all(&out).unwrap();
+}

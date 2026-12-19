@@ -4,9 +4,9 @@
 
 A change in identity governance records what should happen. An application may still accept an earlier session, a different grant or a cached credential. midWarden is an open-source project for comparing those decisions with what target systems actually enforce.
 
-## First milestone
+## Shared-service milestone
 
-Follow a service account or AI agent from a recorded withdrawal in midPoint to evidence at a target. Show the resource, action, time, observation and any gaps. The first planned integration pairs midPoint with OpenBao in an isolated test environment.
+Follow a service account or AI agent from a recorded withdrawal in midPoint to evidence at a target. Show the resource, action, time, observation and any gaps. The engineering pilot pairs disposable midPoint and OpenBao instances on a private loopback network.
 
 | Observation | What the operator should see |
 | --- | --- |
@@ -18,7 +18,9 @@ See the [worked example](docs/withdrawal.md). A single test cannot prove that ev
 
 ## Project status
 
-Design and examples only. There is no installable release yet. The community edition is intended to run in your own environment, with no hosted account required.
+This branch contains a [Rattle verifier and repeatable engineering pilot](docs/rattle-pilot.md). The Rattle source makes the evidence decisions. The test harness starts disposable services, supplies typed facts and checks the results. Read the [scope and limits](docs/pilot.md) before interpreting a result.
+
+Research build for synthetic tests only. Native Rattle proof verification is a separate gate from the Rust compatibility tests. No production release is offered.
 
 - [Community project](https://midwarden.org)
 - [BTIT commercial support and enquiries](https://midwarden.ai)

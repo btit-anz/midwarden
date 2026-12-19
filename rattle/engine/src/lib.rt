@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: Apache-2.0
+// midWarden's total, effect-free decision functions. Numeric names are stable
+// inside pilot frame v1 only. The wire layout and proof boundary are documented.
+// Evidence states: 0 unknown, 1 true, 2 false, 3 conflict. Never last-writer-wins.
+
+#[total]
+pub fn join(old: u32, new: u32) -> u32
+    ensures { old ≡ 3 → result ≡ 3 }
+    ensures { old ≡ 1 → new ≡ 2 → result ≡ 3 }
+    ensures { old ≡ 2 → new ≡ 1 → result ≡ 3 }
+{
+    if old >= 3 || new >= 3 { return 3; }
+    if old == 0 { return new; }
+    if new == 0 || old == new { return old; }
+    3
+}
+
+// True is the only state that can discharge a mandatory prerequisite.
+#[total]
+pub fn both(a: u32, b: u32) -> u32
+    ensures { result ≡ 1 → a ≡ 1 }
+    ensures { result ≡ 1 → b ≡ 1 }
+{
+    if a == 1 && b == 1 { return 1; }
+    0
+}
+
+// Source capabilities are assigned by the authenticated host, never the report.
+// 1 IGA, 2 identity, 3 vault access, 4 issuer, 5 policy, 6 gateway,
+// 7 application, 8 runtime. Grade 1 inventory, 2 observed, 3 signed, 4 target.
+// A signed gateway message can never speak for the application.
+#[total]
+pub fn authority(slot: u32, source: u32, grade: u32, verified: u32) -> u32
+    ensures { verified ≡ 0 → result ≡ 0 }
+    ensures { slot ≡ 13 → source ≡ 6 → result ≡ 0 }
+{
+    if verified != 1 || grade < 2 || grade > 4 { return 0; }
+    if slot == 13 {
+        if source == 7 && grade == 4 { return 1; }
+        return 0;
+    }
+    if slot == 1 || slot == 11 || slot == 14 {
+        if source == 1 { return 1; }
+    } else if slot == 9 {
+        if source == 2 { return 1; }
+    } else if slot == 5 {
+        if source == 4 { return 1; }
+    } else if slot == 10 {
+        if source == 5 { return 1; }
+    } else if slot == 12 {
+        if source == 6 { return 1; }
+    } else if slot == 15 {
+        if source == 8 { return 1; }
+    } else if slot >= 2 && slot <= 8 && source == 3 { return 1; }
+    0
+}
+
+#[total]
+pub fn clock_ok(effective: u32, observed: u32, ingested: u32, now: u32,
+    valid_until: u32, trusted: u32) -> u32
+    ensures { trusted ≡ 0 → result ≡ 0 }
+{
+    if trusted != 1 || effective == 0 || observed < effective { return 0; }
+    if ingested < observed || now < ingested || now >= valid_until { return 0; }
+    1
+}
+
+// Only an attributable denial on the old route is positive evidence.
+// A late success is a breach even when an independent control is missing.
+#[total]
+pub fn access(slot: u32, observed: u32, effective: u32, deadline: u32,
+    expires: u32, outcome: u32, reason: u32) -> u32
+    ensures { slot ≡ 4 → expires ≤ observed → result ≡ 0 }
+    ensures { slot ≡ 4 → reason ≡ 0 → result ≡ 0 }
+{
+    if slot == 2 || slot == 3 {
+        if observed >= effective { return 0; }
+        if outcome == 1 && reason == 1 { return 1; }
+        return 0;
+    }
+    if observed < effective { return 0; }
+    if slot == 4 {
+        if observed >= expires || reason == 0 { return 0; }
+        if outcome == 2 && reason == 2 { return 1; }
+        if outcome == 1 && reason == 1 && observed > deadline { return 2; }
+        return 0;
+    }
+    if slot == 5 {
+        if outcome == 2 && reason == 3 { return 1; }
+        if outcome == 1 && reason == 1 && observed > deadline { return 2; }
+        return 0;
+    }
+    if slot >= 6 && slot <= 8 {
+        if outcome == 1 && reason == 1 { return 1; }
+        if outcome == 2 && reason == 2 { return 2; }
+    }
+    0
+}
+
+// Pending is distinct from a negative decision. A permit, a successful
+// attempt and an independent durable outcome discharge different predicates.
+#[total]
+pub fn payment(slot: u32, event: u32, execution: u32, outcome: u32,
+    reason: u32, approver: u32, principal: u32, initiator: u32) -> u32
+    ensures { slot ≡ 13 → reason ≡ 1 → result ≡ 0 }
+{
+    if slot == 13 {
+        if event < execution { return 0; }
+        if reason == 4 && outcome == 1 { return 1; }
+        if reason == 5 && outcome == 2 { return 2; }
+        return 0;
+    }
+    if slot < 10 || slot > 15 || event > execution { return 0; }
+    if slot == 12 && event != execution { return 0; }
+    if outcome == 2 && reason == 2 { return 2; }
+    if outcome != 1 || reason != 1 { return 0; }
+    if slot == 11 {
+        if approver == 0 { return 0; }
+        if approver == principal || approver == initiator { return 2; }
+    }
+    1
+}
+
+// 0 inconclusive, 1 supported for the exact path, 2 exception, 3 pending,
+// 4 conflicting evidence, 5 supported on the withdrawn path with an alternate.
+// Never let an unknown or conflicting input create a positive conclusion.
+#[total]
+pub fn withdrawal(approved: u32, pending: u32, prerequisites: u32,
+    old: u32, fresh: u32, alternate: u32, breach: u32, conflict: u32) -> u32
+    ensures { result ≡ 1 → old ≡ 1 }
+    ensures { result ≡ 1 → fresh ≡ 1 }
+    ensures { result ≡ 1 → prerequisites ≡ 1 }
+    ensures { result ≡ 1 → approved ≡ 1 }
+    ensures { result ≡ 1 → alternate ≡ 0 }
+    ensures { result ≡ 5 → prerequisites ≡ 1 }
+{
+    if approved != 1 {
+        if approved == 3 { return 4; }
+        if approved == 0 && pending == 1 { return 3; }
+        return 0;
+    }
+    if breach == 1 { return 2; }
+    if conflict != 0 || alternate >= 3 { return 4; }
+    if prerequisites != 1 || old != 1 || fresh != 1 { return 0; }
+    if alternate == 1 { return 5; }
+    if alternate != 0 { return 0; }
+    1
+}
+
+// A proven failure of a required approval on an actual commit is an
+// exception. A missing approval on a commit leaves a visible evidence gap.
+#[total]
+pub fn transaction(conditions: u32, attempted: u32, receipt: u32,
+    violated: u32, conflict: u32) -> u32
+    ensures { result ≡ 1 → conditions ≡ 1 }
+    ensures { result ≡ 1 → attempted ≡ 1 }
+    ensures { result ≡ 1 → receipt ≡ 1 }
+    ensures { receipt ≡ 1 → violated ≡ 1 → result ≡ 2 }
+{
+    if receipt == 1 && violated == 1 { return 2; }
+    if conflict != 0 { return 4; }
+    if conditions == 1 && attempted == 1 && receipt == 1 && violated == 0 { return 1; }
+    0
+}
