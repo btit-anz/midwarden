@@ -24,3 +24,17 @@ All five checks of restricted collector permissions returned HTTP 403, including
 For the local CPU benchmark, 100 alternating rounds followed five warm-up pairs. The median native time for a batch of 362 records was 17.52 ms, with a 95th percentile of 24.85 ms. The compatibility median was 37.03 ms. The measurement included process launch, the system call filter and pipe I/O. It excluded connectors, web requests, storage and network services. It cannot predict a customer’s throughput.
 
 The local restore took about 74 ms on the same machine. This did not exercise database failover, remote recovery or independent signing-key custody. Web Admin was developed after the recorded experiment and has its own tests.
+
+## Installer and Web Admin verification
+
+The 20 December engineering preview was tested separately from the service exercise.
+
+| Test | Result |
+| --- | --- |
+| Public source rebuild | Rebuilding the pinned pilot with the existing bootstrapped Rattle compiler reproduced the recorded worker digest and passed all 1,419 vectors. |
+| Installer source build | The native build step completed in 462 seconds with an existing Rattle compiler. All 1,419 decision checks and eight dashboard cases passed before activation. This time excludes first-time toolchain setup. |
+| Console | All eight synthetic cases ran through the native verifier. A browser session inspected an alternate route, recorded a review and signed out. JSON export returned all eight results. |
+| SSO | An isolated Keycloak 26.4.7 realm accepted the administrator and read-only reviewer. A user outside both groups received HTTP 403. The automated suite also rejected a mismatched nonce and denied viewer writes. |
+| Monitoring | A Prometheus parser read six metric families. A local HTTPS receiver returned 503 on the first attempt, then accepted four audit events. The retried event kept its identifier. A further export delivered zero events. |
+
+These tests used disposable data and local test services. No corporate identity provider, shared monitoring account or customer system was connected. A clean operating-system installation, service persistence across reboots and production capacity remain separate checks.

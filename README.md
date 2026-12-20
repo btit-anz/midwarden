@@ -14,10 +14,10 @@ midWarden is an open-source verifier for AI agents, integrations and service acc
 
 ## Try the engineering preview
 
-Run as an ordinary user on a disposable Debian 13 x86-64 host with curl. Read the [installer](installer/install.sh) first. It can use sudo to install missing packages. The initial native build needs a substantial build machine and may take a long time. Subsequent installs reuse the verified local worker.
+Run as an ordinary user on a disposable Debian 13 x86-64 host with curl. Review the [bootstrap script](installer/bootstrap.sh) and [installer](installer/install.sh) first. It can use sudo to install missing packages. The initial native build needs a substantial build machine and may take a long time. Subsequent installs reuse the verified local worker.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/btit-anz/midwarden/main/installer/install.sh | bash
+curl -fsSL https://midwarden.org/install.sh | bash
 ```
 
 Open [Web Admin](http://127.0.0.1:8787) on the host. Use the local token from the protected configuration named by the installer. Choose **Run 8 synthetic checks** and expand **Alternate login still works**. The primary route was closed, yet a second login succeeded. Marking the run reviewed preserves that result.
