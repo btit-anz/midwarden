@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="login"><small>Local access</small><h1>Web Admin</h1>
+<p>Use the administrator token in the protected configuration on this host.</p>
+{% if error %}<p role="alert">The token was not accepted.</p>{% endif %}
+<form action="/login" method="post"><input type="hidden" name="csrf" value="{{ session.csrf }}">
+<label>Administrator token<input type="password" name="token" required autocomplete="current-password"></label>
+<button>Sign in</button></form></section>
+{% endblock %}

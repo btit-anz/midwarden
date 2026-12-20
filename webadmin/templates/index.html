@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="head"><div><small>Engineering preview / {{ g.role }}</small>
+<h1>Verification overview</h1><p>Native Rattle · <code>{{ worker }}</code> · {{ "Ready" if healthy else "Worker unavailable" }}</p></div>
+{% if g.role=='admin' %}<form action="/run" method="post"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button>Run 8 synthetic checks</button></form>{% endif %}</div>
+<div class="stats">
+{% for label,value in [('Runs',stats[0]),('Awaiting review',stats[1]),('Mean batch time',('%.1f ms'|format(stats[2])) if stats[0] else '—'),('Worker failures',errors)] %}
+<div><small>{{ label }}</small><strong>{{ value }}</strong></div>{% endfor %}</div>
+<section id="findings"><div class="bar"><h2>Findings{% if selected %} · Run {{ selected.id }}{% endif %}</h2>
+{% if selected %}<a href="/api/runs/{{ selected.id }}">Export JSON</a>{% endif %}</div>
+{% if selected %}
+<p>{{ selected.stamp }} · {{ selected.duration }} ms · Synthetic examples. Expand a finding to inspect the evidence.</p>
+{% set meaning={'path_only':'The original route closed. Review the separate login.','exception':'Access persisted beyond the deadline. Investigate the exposure.','conflict':'Resolve the conflicting observations.','inconclusive':'A required fact is missing or lacks authority.','pending':'The governance decision is outstanding.','supported':'Evidence supports this specific check.'} %}
+{% for row in rows %}
+<details><summary><span class="pill {{ row.verdict }}">{{ row.verdict.replace('_',' ') }}</span> {{ row.title }}</summary>
+<p>{{ meaning[row.verdict] }}</p>
+<dl>{% for key,val in row.evidence.items() %}<div><dt>{{ key.replace('_',' ') }}</dt><dd>{{ val }}</dd></div>{% endfor %}</dl>
+<p>Discarded observations · {{ row.discarded }}{% if row.first_denial_ms %} · First qualifying denial at {{ row.first_denial_ms }} ms{% endif %}{% if row.last_success_ms %} · Last success at {{ row.last_success_ms }} ms{% endif %}</p></details>
+{% endfor %}
+{% if selected.reviewed %}<p>Reviewed by {{ selected.reviewed }}. Findings preserved.</p>
+{% elif g.role=='admin' %}<form action="/review/{{ selected.id }}" method="post"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="quiet">Mark reviewed</button></form>{% endif %}
+{% else %}<p>There are no saved checks yet. An administrator can run the built-in examples to compare access withdrawal and payment evidence.</p>{% endif %}
+</section>
+<div class="pair"><section id="history"><h2>Run history</h2>
+{% for r in recent %}<div class="line"><a href="/?run={{ r.id }}#findings">Run {{ r.id }}</a><span>{{ r.duration }} ms</span><span>{{ "Reviewed" if r.reviewed else "Open" }}</span></div>
+{% else %}<p>Run history will appear here.</p>{% endfor %}</section>
+<section id="integrations"><h2>Integrations</h2>
+<p>Sign-in · {{ "OpenID Connect" if sso else "Local token" }}</p><p>Authenticated monitoring endpoints</p>
+<p><code>/metrics</code> · Prometheus<br><code>/api/v1/events</code> · Audit feed</p>
+<p>Health checks<br><code>/healthz</code> · <code>/readyz</code></p>
+<p>Structured logs go to standard output. Monitoring uses a separate read-only token.</p></section></div>
+<section id="audit"><h2>Audit activity</h2><p>Most recent 15 events · UTC</p>
+{% for event in events %}<div class="line"><time>{{ event.stamp }}</time><b>{{ event.action.replace('_',' ') }} {{ event.ref }}</b><code>{{ event.actor }}</code></div>{% endfor %}</section>
+{% endblock %}

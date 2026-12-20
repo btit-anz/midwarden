@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>midWarden · Web Admin</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/favicon.svg"><link rel="stylesheet" href="/static/admin.css"></head>
+<body><header><div class="wrap bar"><a href="/" class="brand"><img src="/static/mark.svg" width="42" height="42" alt="">midWarden</a>
+{% if g.role!='anonymous' %}
+<nav><a href="/">Overview</a><a href="#findings">Findings</a><a href="#history">History</a><a href="#audit">Audit</a><a href="#integrations">Integrations</a></nav>
+<form action="/logout" method="post"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="quiet">Sign out</button></form>
+{% endif %}</div></header><main class="wrap">{% block content %}{% endblock %}</main>
+<footer class="wrap">midWarden Web Admin · Engineering preview · Synthetic data only</footer></body></html>
