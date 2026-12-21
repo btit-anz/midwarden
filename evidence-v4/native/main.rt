@@ -1,7 +1,7 @@
 #![dialect(Rust)]
 // SPDX-License-Identifier: Apache-2.0
 // MW03: a batch of 16-word little endian frames. No I/O other than stdin/stdout.
-// Frame: magic, kind, 14 typed propositions (0 missing,1 yes,2 no,3 conflict).
+// Modes 1-3 and 6-7 take propositions. Modes 4-5 also take UTC seconds.
 use std::io::{Read, Write};
 
 fn main() {
@@ -23,10 +23,20 @@ fn main() {
         while j<16 {
             let p=i+j*4;
             v[j]=u32::from_le_bytes([data[p],data[p+1],data[p+2],data[p+3]]);
-            assert!(j<2 || v[j]<=3);
+            if j>=2 && v[1]!=4 && v[1]!=5 {assert!(v[j]<=3);}
             j+=1;
         }
-        assert!(v[0]==0x4d570003 && v[1]>=1 && v[1]<=3);
+        assert!(v[0]==0x4d570003 && v[1]>=1 && v[1]<=7);
+        if v[1]>=4 {
+            let mut decision=0u32;
+            if v[1]==4 { decision=warden::accountable(v[2],v[3],v[4],v[5]); }
+            if v[1]==5 { decision=warden::review_window(v[2],v[3],v[4]); }
+            if v[1]==6 { decision=warden::scim_member(v[2],v[3],v[4]); }
+            if v[1]==7 { decision=warden::agreement(v[2],v[3],v[4]); }
+            out.extend_from_slice(&decision.to_le_bytes());
+            i+=64;
+            continue;
+        }
         let mut ok=1u32;
         let mut failed=0u32;
         let mut conflict=0u32;

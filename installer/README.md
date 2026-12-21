@@ -1,12 +1,12 @@
 # midWarden Installer
 
-This subproject installs the native Rattle verifier and the Web Admin pilot together. Start on a disposable Debian 13 amd64 machine with an ordinary account, Bash, curl, outbound HTTPS and sudo for missing OS packages. For the first source build, allow a substantial amount of time, RAM and free disk. The lab used a 40 GiB VM with 12 logical CPUs and a 100 GB disk. These are test conditions, not minimum requirements.
+This installer runs eight fixed examples in Web Admin with a pinned Rattle worker. To check your own records, use the [current source](../evidence-v4/) instead. Start on a disposable Debian 13 amd64 machine with an ordinary account, Bash, curl, outbound HTTPS and sudo for missing OS packages. For the first source build, allow a substantial amount of time, RAM and free disk. The lab used a 40 GiB VM with 12 logical CPUs and a 100 GB disk. These are test conditions, not minimum requirements.
 
 ```bash
 curl -fsSL https://midwarden.org/install.sh | bash
 ```
 
-For a reviewed checkout run `bash installer/install.sh` from its root. The [network command](https://midwarden.org/install.sh) checks the archive digest for [preview 8c71153](https://github.com/btit-anz/midwarden/tree/8c711531db47c528f9354845274d9995fe341c22). For reproducible change control, review and check out a specific commit first. There is no signed public binary distribution.
+From a reviewed checkout, run `bash installer/install.sh` from its root. The [network command](https://midwarden.org/install.sh) checks the archive digest for [preview 8c71153](https://github.com/btit-anz/midwarden/tree/8c711531db47c528f9354845274d9995fe341c22). To repeat the same build later, record the commit you used. There is no signed public binary distribution.
 
 ## What happens
 

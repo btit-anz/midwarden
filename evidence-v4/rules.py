@@ -264,12 +264,31 @@ class Evidence:
             if x.get('decision')=='revoke' and not any(c['asset']==x['asset'] and c['grant']==x.get('grant')
                 and c['effective']>=x['at'] for c in self.by['cutoff'].values()):
                 self.issue('revocation-pending',x['asset'],'high',x,'A review decision requires a scoped withdrawal record.')
-        for key,a in self.assets.items():
+        # Resolve records here. Rattle decides owner eligibility and review deadlines.
+        obligations = []
+        for a in self.assets.values():
+            active_code = {'active': 1, 'disabled': 2, 'retired': 2}.get(a['state'], 0)
+            owner = self.get('person', a.get('owner'))
+            owner_code = 0
+            expiry = 0
+            if owner:
+                owner_code = 1 if owner['state'] == 'active' else 2
+                expiry = owner.get('until', 0)
+                # A literal epoch expiry has already passed. Zero on the wire means absent.
+                if owner.get('until') == 0:
+                    owner_code = 2
+            obligations.append((4, [active_code, owner_code, expiry, now]))
+            obligations.append((5, [active_code, a.get('reviewDue', 0), now]))
+        outcomes = self.evaluate(obligations)
+        require(len(outcomes) == len(obligations), 'incomplete native result')
+        state = {'inconclusive': 0, 'supported': 1, 'exception': 2}
+        for n, (key, a) in enumerate(self.assets.items()):
+            owner_check = state[outcomes[2*n]]
+            review_check = state[outcomes[2*n+1]]
             active=a['state']=='active'
             if a['state']=='unknown':
                 self.issue('unknown-state',key,'gap',a,'Obtain the authoritative lifecycle state.')
             owner=self.get('person',a.get('owner')); backup=self.get('person',a.get('backup'))
-            eligible=owner and relevant(owner,now)
             live=self.fresh(a)
             successor=backup and relevant(backup,now) and a['backup']!=a.get('owner')
             usage=self.activities[key]
@@ -280,13 +299,13 @@ class Evidence:
                 sp=self.get('person',a['sponsor'])
                 if not sp or not relevant(sp,now):
                     self.issue('sponsor-gap',key,'high',a,'Obtain current sponsor eligibility separately from ownership.')
-            if active and not eligible:
+            if active and owner_check != 1:
                 self.issue('orphan' if owner else 'ownership-gap',key,'high' if owner else 'medium',a,
                     'Obtain a current owner acceptance. A backup is a referral only.',
                     a['backup'] if successor else self.cfg['team'])
             if active and not successor and a.get('owner'):
                 self.issue('succession',key,'medium',a,'Confirm an independent eligible successor.')
-            if active and (not due or due<=now):
+            if active and review_check != 1:
                 self.issue('periodic-review',key,'medium' if due else 'gap',a,'Certification due.' if due else 'Obtain review schedule.')
             if active and last and now-last>self.cfg['dormant']:
                 self.issue('dormancy-review',key,'medium',a,'Check recent use outside observed sources before retirement.')
@@ -309,8 +328,8 @@ class Evidence:
                     self.issue(('sod-effective-' if set(pair)<=paths.keys() else 'sod-proposed-')+digest(pair)[:8],
                         key,'high',a,'Potential separation of duties conflict. Usage is separate.',detail={'rights':pair})
             refs=[mark(a)]+[mark(i) for i in (owner,backup) if i]
-            checks={'knownState':0 if a['state']=='unknown' else 2 if a['state']=='failed' else 1,'current':truth(live),'eligibleOwner':truth(eligible) if active else 1,
-                    'reviewCurrent':truth(due and due>now) if active else 1,'graphBound':0 if lim else 1}
+            checks={'knownState':0 if a['state']=='unknown' else 2 if a['state']=='failed' else 1,'current':truth(live),'eligibleOwner':owner_check,
+                    'reviewCurrent':review_check,'graphBound':0 if lim else 1}
             self.scores.append((3,list(checks.values())))
             refs.extend(mark(x) for x in self.rev[key] if x['rel'] in ('owns','backup','sponsor'))
             rows.append(dict(id=key,title=a.get('title',key),type=a['type'],mode=a['mode'],state=a['state'],

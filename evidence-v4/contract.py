@@ -83,13 +83,28 @@ def decision_inputs(a):
     require(1<=len(a)<=14 and all(type(x) is int and 0<=x<=3 for x in a))
     return a+[1]*(14-len(a))
 VERDICTS=['inconclusive','supported','exception','pending','conflict','path_only']
+def frame(kind, values):
+    require(type(kind) is int and 1 <= kind <= 7)
+    if kind in (4, 5):
+        count = 4 if kind == 4 else 3
+        require(len(values) == count and all(type(x) is int and 0 <= x < 4102444800 for x in values))
+        require(values[0] in (0, 1, 2))
+        if kind == 4:
+            require(values[1] in (0, 1, 2))
+        fields = list(values) + [0] * (14 - count)
+    else:
+        if kind in (6, 7):
+            require(len(values) == 3)
+        fields = decision_inputs(values)
+    return struct.pack('<16I', 0x4d570003, kind, *fields)
+
+
 def native(batch, binary=None):
     """Only closed typed propositions enter the native engine."""
     if not batch:return []
-    payload=b''.join(struct.pack('<16I',0x4d570003,kind,*decision_inputs(v)) for kind,v in batch)
+    payload=b''.join(frame(kind,v) for kind,v in batch)
     path=Path(binary or Path(__file__).resolve().with_name('mw-native')).resolve()
     run=subprocess.run([str(path)],input=payload,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
                        check=True,cwd='/',timeout=12,env={'LANG':'C'},close_fds=True)
     require(len(run.stdout)==len(batch)*4,'native output length')
     return [VERDICTS[n[0]] for n in struct.iter_unpack('<I',run.stdout)]
-

@@ -2,26 +2,28 @@
 
 # midWarden
 
-**Which permissions did the agent actually use?**
+**Review access for AI agents and service accounts.**
 
-A member of staff asks an assistant to show executive salaries. The payroll API refuses the request under the employee’s identity. The assistant tries a reporting tool that runs under a service account. Did the second route return the data?
+An administrator closes a ticket to remove an agent’s access. The first login stops working. A second login still opens the same report. Which account worked, when did it last succeed and who should follow up?
 
-A conventional integration usually follows a predefined sequence. An AI agent can choose its next tool, system or delegate while it works. Each step can use a different identity. Checking the original user’s permissions or reading a single denial leaves part of the question unanswered.
+midWarden checks the records you give it. It flags missing owners, overdue reviews and evidence that access continued after a deadline. A reviewer can then ask the system owner to investigate. The application remains responsible for enforcing access.
 
-midWarden is an open-source verifier for AI agents, integrations and service accounts. It compares approved access with possible routes, observed attempts and target outcomes. A finding applies to a particular action, route and time. Missing evidence stays visible.
+[What works and what is planned](docs/coverage.md) · [Product](https://midwarden.ai/) · [Community](https://midwarden.org/) · [Worked example](https://midwarden.org/docs/agent-authority/)
 
-[Product](https://midwarden.ai/) · [Community](https://midwarden.org/) · [Agent authority example](https://midwarden.org/docs/agent-authority/) · [Installer](installer/) · [Web Admin](webadmin/) · [Native source](https://github.com/btit-anz/midwarden/tree/fd9dfd65332802ce8527161ca4b8c12befc3c51a/rattle)
+## Where to start
 
+| I want to | Start here |
+| --- | --- |
+| See a second account succeed after the first one fails | [Install Web Admin](installer/) and run the eight fixed examples |
+| Check my directory or compare an AuthZEN decision with an application result | [Build the current worker](evidence-v4/) and run the command-line checks |
+| See which rules run in Rattle | [Decision functions](evidence-v4/native/functions.rt) and [test coverage](docs/coverage.md) |
+| Repeat the withdrawal experiment | [Read the lab results](docs/native-pilot.md) and [follow the timeline](docs/withdrawal.md) |
 
-## Evidence verifier update · 21 December 2026
-
-The [0.4 source module](evidence-v4/) adds scoped withdrawal checks, separate request and delivery evidence, impact analysis and safeguards for partial feeds. It includes repeatable native policy tests. The community installer below remains the isolated engineering preview.
-
-The [product site](https://midwarden.ai/) describes the separate internal deployment. The community tree contains no private collector configuration or production records.
+BTIT runs a separate internal service that reads live records from midPoint and other systems. The public installer runs an earlier lab version. It cannot connect you to the BTIT service.
 
 ## Try the engineering preview
 
-Run as an ordinary user on a disposable Debian 13 x86-64 host with curl. Review the [bootstrap script](installer/bootstrap.sh) and [installer](installer/install.sh) first. It can use sudo to install missing packages. The initial native build needs a substantial build machine and may take a long time. Subsequent installs reuse the verified local worker.
+Run as an ordinary user on a disposable Debian 13 x86-64 host with curl. Review the [bootstrap script](installer/bootstrap.sh) and [installer](installer/install.sh) first. It can use sudo to install missing packages. The first build can take a long time. Later installs reuse the local worker after checking its fingerprint.
 
 ```bash
 curl -fsSL https://midwarden.org/install.sh | bash
@@ -33,7 +35,7 @@ The preview installs the native worker, Web Admin, run history, audit log and mo
 
 ## Where it fits
 
-The intended deployment sits alongside the customer’s identity governance and administration (IGA) platform. midPoint is the first integration. Other IGA adapters are planned. Approval and remediation stay with the customer’s existing systems. Applications continue to enforce their own decisions.
+The diagram shows a possible payroll review. An identity governance and administration (IGA) system records approved access. A reviewer compares that approval with the application logs.
 
 ```mermaid
 flowchart TB
@@ -51,7 +53,7 @@ flowchart TB
 
 This payroll scenario illustrates the design. The current lab checks grant withdrawal and synthetic payment receipts. A gateway acknowledgement alone cannot establish that a ledger committed a payment.
 
-## What runs today
+## How the Web Admin preview works
 
 ```mermaid
 flowchart TB
@@ -70,7 +72,7 @@ The verifier receives typed observations in a constrained subprocess. It has no 
 
 ## Native Rattle status · 20 December 2026
 
-The [pinned pilot revision](https://github.com/btit-anz/midwarden/tree/fd9dfd65332802ce8527161ca4b8c12befc3c51a) includes the Rattle decision functions and command-line worker. The native proof-enabled build completed using [Rattle 3237c1496bb7](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). The installer uses that source revision. It never substitutes the Rust compatibility build.
+The [pinned pilot revision](https://github.com/btit-anz/midwarden/tree/fd9dfd65332802ce8527161ca4b8c12befc3c51a) includes the Rattle decision functions and command-line worker. The native proof-enabled build completed using [Rattle 3237c1496bb7](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). The preview installer uses that source revision. It never substitutes the Rust compatibility build.
 
 Rattle lets us state and check properties of decision functions. For example, conflicting facts stay disputed regardless of arrival order. The build cannot establish that an external source reported a true or complete event. Rattle is an unaudited research preview.
 
@@ -83,7 +85,7 @@ Rattle lets us state and check properties of decision functions. For example, co
 | Replay | Native and compatibility builds produced byte-identical results for 362 fresh inputs and 362 historical inputs. |
 | Local recovery | The restored worker replayed 362 inputs. The journal checks rejected alteration, truncation and reordering. |
 
-The lab operator applied the OpenBao change separately after midPoint recorded the decision. These results establish neither automated provisioning nor production readiness. See [pilot measurements and limits](docs/native-pilot.md) and the [withdrawal example](docs/withdrawal.md).
+The lab operator applied the OpenBao change separately after midPoint recorded the decision. Automated provisioning and production readiness remain unverified. See [pilot measurements and limits](docs/native-pilot.md) and the [withdrawal example](docs/withdrawal.md).
 
 ## Operations
 

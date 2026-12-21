@@ -1,19 +1,19 @@
 # What counts as evidence of withdrawal?
 
-Consider two synthetic agents using the same service. Both can read the same non-sensitive test fixture. At 10:00 UTC the administrator withdraws the first agent's access. The policy allows two minutes for enforcement. The second agent should continue to work.
+Two test agents can read the same sample report. At 10:00 UTC the administrator withdraws the first agent's access. The policy allows two minutes for enforcement. The second agent should continue to work.
 
 | Time in UTC | Event | Interpretation |
 | --- | --- | --- |
-| 09:59:30 | Both agents can read the fixture | Baseline established |
+| 09:59:30 | Both agents can read the report | Baseline established |
 | 10:00:00 | The governance system records withdrawal for agent A | Enforcement is pending |
-| 10:02:05 | A reads the fixture successfully | Access persisted beyond the deadline |
+| 10:02:05 | A still reads the report | Access persisted beyond the deadline |
 | 10:03:10 | A receives an explicit policy denial and B succeeds | Denial observed on that path, after the deadline |
 
-Preserve both observations. The later denial does not erase the earlier exposure. These samples bound the change in observed behaviour. They do not establish its exact time.
+Preserve both observations. The later denial does not erase the earlier exposure. We know access changed between the two attempts. We cannot tell exactly when.
 
 ## Evidence to retain
 
-Record the case identifier, stable identity and target identifiers, resource, action, credential class, policy deadline, observation time, evidence source, decision and control result. Retain a reference to the source event and distinguish observation time from collection time.
+Record who acted, which credential they used, what they tried to do and how the application responded. Link the case to the original event. Keep the deadline, the time of the attempt and the time you collected the record separate. Include the result for the second agent so a reviewer can check for an outage.
 
 Report alternate routes and untested credentials separately. A missing target event, an expired session, a general outage or a failed control leaves the result inconclusive. If the account never had access, a denial alone cannot establish withdrawal.
 

@@ -1,6 +1,6 @@
 # Web Admin and observability
 
-[Install the preview](../installer/) to use the dashboard. It shows native-worker readiness, a digest prefix, run counts, outstanding reviews, mean worker time, failures and recent audit events. Expand a finding to see which inputs supported it. JSON exports preserve the evidence and native worker digest. Marking a run reviewed records a separate audit event. It never changes the verdict.
+[Install the preview](../installer/) to use the dashboard. Start with the worker status and outstanding reviews. The dashboard also shows a short identifier for the build, run counts, average processing time, failures and recent audit events. Expand a finding to see which inputs supported it. JSON exports preserve the evidence and native worker digest. Marking a run reviewed records a separate audit event. It never changes the verdict.
 
 ## Authentication
 
@@ -51,7 +51,7 @@ scrape_configs:
       - targets: ['127.0.0.1:8787']
 ```
 
-For OIDC deployments scrape through the restricted HTTPS origin with the correct hostname. Alert on `up{job="midwarden"} == 0`, increases in `midwarden_worker_failures_total` and unexpectedly old reviews. The dashboard reports worker durations for synthetic runs, separate from web latency. Collect JSON from journald with your existing log forwarder for Graylog or another SIEM. Redact proxy logs and set retention limits at the collector. No external data is sent by default.
+For OIDC deployments, scrape through the restricted HTTPS origin with the correct hostname. Alert on `up{job="midwarden"} == 0`, increases in `midwarden_worker_failures_total` and unexpectedly old reviews. The dashboard reports worker durations for synthetic runs, separate from web latency. Collect JSON from journald with your existing log forwarder for Graylog or another SIEM. Redact proxy logs and set retention limits at the collector. No external data is sent by default.
 
 ## Optional push delivery
 
@@ -62,7 +62,7 @@ root="$HOME/.local/share/midwarden"
 MW_STATE="$root/state" "$root/current/venv/bin/python" -IB "$root/current/webadmin/forward.py"
 ```
 
-This process forwards the audit history starting at event one on its first invocation. Each JSON event contains the sequence number, time, action, reference and request ID. The receiver should deduplicate using the Idempotency-Key header. A successful 2xx response advances a local cursor. A timeout, redirect or rejection stops the batch and leaves the event for retry. A separate process owns delivery. The Rattle worker has no network role.
+This process forwards the audit history starting at event one on its first invocation. Each JSON event contains the sequence number, time, action, reference and request ID. Use the Idempotency-Key header to identify repeated events at the receiver. After a 2xx response, the exporter saves its place and moves to the next event. A timeout, redirect or rejection stops the batch and leaves the event for retry. A separate process owns delivery. The Rattle worker has no network role.
 
 ## Boundaries
 

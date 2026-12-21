@@ -1,6 +1,8 @@
 # Native engineering pilot
 
-The December 2026 experiment used disposable identities, an isolated midPoint and OpenBao pair and a separate SQLite payment target. The test operator applied fulfilment. A second valid login was kept deliberately to test whether the finding stayed scoped to one path.
+In December 2026 we tested whether an agent could still sign in after an operator removed one grant. The operator left a second login active. It still worked in all 30 trials. A reviewer could confirm that one route had closed while the agent retained access through another.
+
+We used disposable accounts in isolated midPoint and OpenBao services. We tested payments separately with a simulated ledger in SQLite.
 
 ## Reproduce the checks
 
@@ -21,7 +23,7 @@ The 30-cycle native run on 20 December 2026 recorded median times of 310 ms for 
 
 All five checks of restricted collector permissions returned HTTP 403, including attempted writes, a disallowed governance object and a vault payload. A synthetic payment retry produced no duplicate commit. The worker process checks denied socket creation and file writes.
 
-For the local CPU benchmark, 100 alternating rounds followed five warm-up pairs. The median native time for a batch of 362 records was 17.52 ms, with a 95th percentile of 24.85 ms. The compatibility median was 37.03 ms. The measurement included process launch, the system call filter and pipe I/O. It excluded connectors, web requests, storage and network services. It cannot predict a customer’s throughput.
+For the local CPU benchmark, 100 alternating rounds followed five warm-up pairs. The median native time for a batch of 362 records was 17.52 ms, with a 95th percentile of 24.85 ms. The compatibility median was 37.03 ms. The timing includes starting the process, filtering system calls and passing data through pipes. It excluded connectors, web requests, storage and network services. It cannot predict a customer’s throughput.
 
 The local restore took about 74 ms on the same machine. This did not exercise database failover, remote recovery or independent signing-key custody. Web Admin was developed after the recorded experiment and has its own tests.
 
