@@ -17,6 +17,8 @@ To inspect the script first, download it with curl and read it before running it
 
 ## Service and upgrades
 
+Choose an installation directory on a filesystem that permits execution. A noexec mount prevents the Rattle worker from starting. See the [release verification report](../docs/verification-0.6.md).
+
 The default location is `~/.local/share/midwarden`. Set `MW_HOME` to a private absolute path without spaces and `MW_PORT` to a free port before the first run. The installer retains the configured port on upgrade. It verifies both native digests, installs hash-pinned wheels and runs the policy and web tests in an isolated release before switching the current symlink. A previous installation keeps its configuration and database. Old demonstration runs stay outside the operational inventory.
 
 With a systemd user manager, the installer starts a user service and a five-minute maintenance timer. Check `systemctl --user status midwarden midwarden-check.timer` and `journalctl --user -u midwarden -u midwarden-check`. Arrange for a persistent user manager if the host must run after logout. Without one, Bash stays in the foreground. Use a supervisor for `current/start.sh` and schedule `current/mwctl maintenance` every five minutes. A nonzero maintenance status requires investigation. Expired grants also fail at decision time.

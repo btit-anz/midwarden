@@ -51,6 +51,8 @@ flowchart TD
 
 ## Guides
 
+[Release checks, test results and SHA-256 digests](docs/verification-0.6.md)
+
 - [Install, upgrade and restore](installer/) and [configure Web Admin and SSO](webadmin/)
 - [Connect sources, configure a route and govern the first call](docs/operations.md)
 - [OpenAPI](docs/openapi.json), [AsyncAPI](docs/asyncapi.json) and [standards coverage](docs/coverage.md)
