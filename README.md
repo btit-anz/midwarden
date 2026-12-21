@@ -12,6 +12,13 @@ midWarden is an open-source verifier for AI agents, integrations and service acc
 
 [Product](https://midwarden.ai/) · [Community](https://midwarden.org/) · [Agent authority example](https://midwarden.org/docs/agent-authority/) · [Installer](installer/) · [Web Admin](webadmin/) · [Native source](https://github.com/btit-anz/midwarden/tree/fd9dfd65332802ce8527161ca4b8c12befc3c51a/rattle)
 
+
+## Evidence verifier update · 21 December 2026
+
+The [0.4 source module](evidence-v4/) adds scoped withdrawal checks, separate request and delivery evidence, impact analysis and safeguards for partial feeds. It includes repeatable native policy tests. The community installer below remains the isolated engineering preview.
+
+The [product site](https://midwarden.ai/) describes the separate internal deployment. The community tree contains no private collector configuration or production records.
+
 ## Try the engineering preview
 
 Run as an ordinary user on a disposable Debian 13 x86-64 host with curl. Review the [bootstrap script](installer/bootstrap.sh) and [installer](installer/install.sh) first. It can use sudo to install missing packages. The initial native build needs a substantial build machine and may take a long time. Subsequent installs reuse the verified local worker.

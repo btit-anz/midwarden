@@ -1,0 +1,38 @@
+
+// MW03 decision core. A violation is durable even when another test is unknown.
+#[total]
+pub fn assess(all: u32, failed: u32, conflict: u32, missing: u32) -> u32
+    ensures { result ≡ 1 → all ≡ 1 }
+    ensures { result ≡ 1 → failed ≡ 0 }
+    ensures { result ≡ 1 → conflict ≡ 0 }
+    ensures { result ≡ 1 → missing ≡ 0 }
+{
+    if failed != 0 { return 2; }
+    if conflict != 0 { return 4; }
+    if all == 1 && missing == 0 { return 1; }
+    0
+}
+
+#[total]
+pub fn recovery(finalised: u32, issuer: u32, old: u32, fresh: u32,
+    baseline: u32, control: u32, intact: u32, coverage: u32,
+    late: u32, alternate: u32) -> u32
+    ensures { result ≡ 1 → old ≡ 1 }
+    ensures { result ≡ 1 → fresh ≡ 1 }
+    ensures { result ≡ 1 → coverage ≡ 1 }
+    ensures { result ≡ 1 → control ≡ 1 }
+    ensures { result ≡ 1 → issuer ≡ 1 }
+    ensures { result ≡ 1 → late ≡ 2 }
+{
+    if finalised == 2 { return 3; }
+    if finalised == 3 || late == 3 { return 4; }
+    if finalised != 1 { return 0; }
+    if late == 1 { return 2; }
+    if old == 3 || fresh == 3 || control == 3 || issuer == 3 || baseline == 3
+        || intact == 3 || coverage == 3 || alternate == 3 { return 4; }
+    if old != 1 || fresh != 1 || baseline != 1 || control != 1 || issuer != 1
+        || coverage != 1 || intact != 1 || late != 2 { return 0; }
+    if alternate == 1 { return 5; }
+    if alternate != 2 { return 0; }
+    1
+}
