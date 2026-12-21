@@ -1,33 +1,26 @@
 # What can midWarden verify?
 
-Suppose an administrator removes an agent’s access to a report. The ticket says “complete”. Can the agent still read it?
+A ticket records a decision. A target log shows which account got through. A delivery record can tell you who received an answer. A reviewer needs all three to establish what happened.
 
-The ticket tells you what the administrator intended. The application log tells you which account tried to read the report and what happened. An answer sent to a user requires a separate delivery record. midWarden helps a reviewer keep those three facts separate.
+## Release 0.6
 
-## Choose the right version
-
-| Where you are | What you can do | Where the evidence comes from |
-| --- | --- | --- |
-| [Web Admin preview](../installer/) | Run eight examples, inspect results and record a review | Fixed examples on your machine |
-| [Community source](../evidence-v4/) | Build the native worker, check supplied records, read a SCIM directory or compare two recorded decisions | Your own inputs or the included regression tests |
-| BTIT internal service | Inspect workloads, follow known access paths, check source freshness and assign a finding | Restricted read-only feeds from BTIT systems, including midPoint |
-| [Separate service lab](native-pilot.md) | Reproduce an access withdrawal with two accounts | Disposable midPoint and OpenBao services |
-
-The internal service has 16 API operations and eight read-only MCP tools. Operators can inspect inventory, source coverage, findings, withdrawals and underlying records. They can also trace a record to its source, view a summary or simulate an access change. Operators use the management API or dashboard to assign a review. Applications still enforce access.
+The [installer](../installer/) deploys the service, native policy worker, Web Admin, CLI and gateway. It starts with a local inventory. Connect external services explicitly. The [operator guide](operations.md) covers this process. The BTIT deployment also uses a private PostgreSQL observer with internal feeds, including midPoint. It remains passive.
 
 ## Standards in priority order
 
-| Priority | What runs | What remains |
+| Priority and interface | What ran on BTIT infrastructure | Boundary |
 | --- | --- | --- |
-| 1 · [SCIM 2.0](https://www.rfc-editor.org/rfc/rfc7644) | [Reader](../evidence-v4/interop.py) requests schemas, users and groups. [Rattle](../evidence-v4/native/functions.rt) checks direct membership against account status. | Test a live provider. Nested groups, agent identification, provisioning and write-back are outside this reader. |
-| 2 · SPIFFE | Planned | Verify workload identities and trust domains across certificate rotation. |
-| 3 · OAuth 2.0 Token Exchange | Planned | Follow a subject and successive actors through an actual exchange. Sign-in alone cannot establish delegation. |
-| 4 · [OpenID AuthZEN](https://openid.net/specs/authorization-api-1_0-final.html) | [Offline comparison](../evidence-v4/interop.py) of a single recorded decision and a target result | Collect both records independently from a live deployment. No decision endpoint or enforcement point ships here. |
-| 5 · MCP | Internal read-only server over standard input and output | Trace calls that other agents make, including retries and application outcomes. |
-| 6 · CloudEvents and AsyncAPI | Planned | Define channels and test duplicate and out-of-order events. |
-| 7 · OpenID SSF and CAEP | Planned | Receive session change signals and verify the result at the application. |
+| 1 · [SCIM 2.0](https://www.rfc-editor.org/rfc/rfc7644) | Read schemas, users and groups across pages. Check direct membership. Apply a conditional PATCH and read back a disabled account. | BTIT directory endpoint. No nested group expansion or general provisioning. |
+| 2 · [SPIFFE](https://spiffe.io/) | Validate a SPIRE X.509 SVID, its key, chain and trust domain. Use mutual TLS. Check a renewed certificate and reject another domain. | Operators supply the certificate files. No federation or built-in Workload API client. |
+| 3 · [OAuth token exchange](https://www.rfc-editor.org/rfc/rfc8693) | Exchange a subject token through Keycloak. Validate the returned token and use it at a protected tool. | Restricted RS256 JWT profile. Multiple actor hops across providers remain untested. |
+| 4 · [OpenID AuthZEN](https://openid.net/specs/authorization-api-1_0-final.html) | Request and serve a single evaluation. Deny the same request after a signed session revocation. | Custom context. No search or batch endpoint. |
+| 5 · [MCP](https://modelcontextprotocol.io/) | Exercise eight read tools. Send one approved disk query via stdio and HTTPS. Reject a replay and changes to arguments, purpose and recipient. | JSON responses over HTTP. No SSE. Direct application routes need independent controls. |
+| 6 · [CloudEvents](https://cloudevents.io/) and [AsyncAPI](asyncapi.json) | Ingest structured snapshots, ignore repeated or older events and export a batch of audit events. | Complete configured snapshots and pull-based audit. No message broker. |
+| 7 · [OpenID CAEP](https://openid.net/specs/openid-caep-specification-1_0.html) | Accept a signed session-revoked event, handle a duplicate and reject the wrong audience. | One configured issuer and one event type. No SSF stream management. |
 
-The standalone checks do not feed the internal dashboard automatically. The public installer includes an earlier worker. No standards certification or end-to-end vendor interoperability claim follows from the tests.
+The end-to-end run used an isolated Keycloak realm, SPIRE and a BTIT service with a SCIM directory, policy endpoint and a real disk-capacity tool. A second control account remained usable after revocation. The tool rejected the first account’s old token. This is a target-specific result. Neither a gateway decision nor a directory read-back proves that a cached token has stopped working everywhere.
+
+The private SailPoint reader still needs an authorised tenant. Cross-provider tests with SailPoint and Okta remain open. No vendor or standards certification is claimed.
 
 ## Which rules have tests?
 
@@ -48,6 +41,4 @@ The standalone checks do not feed the internal dashboard automatically. The publ
 
 ## Where the rules run
 
-The [Rattle functions](../evidence-v4/native/functions.rt) evaluate withdrawal evidence, ownership, review deadlines, direct SCIM memberships and agreement between two decisions. The [Python code](../evidence-v4/rules.py) still resolves identities, follows links, matches approvals to actions, checks for conflicting duties and produces findings. Moving those remaining policy rules into Rattle is unfinished.
-
-BTIT reads a limited set of midPoint records. The internal SailPoint adapter still needs an authorised tenant. The proposed combinations of midPoint and SailPoint with Keycloak and Okta have yet to pass end-to-end tests. The service cannot automatically revoke an agent’s access or prove that every possible route has closed.
+The [Rattle library](../evidence-v4/native/functions.rt) and [native runner](../evidence-v4/native/main.rt) check reachability, delegation, time limits, review transitions, conflicting duties, risk, task binding and dispatch. The native build checks explicit contracts on selected functions. It does not prove the whole deployment correct. [Python](../webadmin/kernel.py) prepares facts, persists state, checks credentials, applies protocol safeguards and reports findings. The earlier [lab report](native-pilot.md) describes a different build.

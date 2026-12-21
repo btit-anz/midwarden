@@ -54,16 +54,12 @@ class TestAdmin(unittest.TestCase):
         self.assertEqual(self.post("/login",csrf=form,token=self.conf["local_token"]).status_code,302)
         key=csrf(self.get("/"))
         self.assertEqual(self.post("/run",csrf=form).status_code,403)
-        self.assertEqual(self.post("/run",csrf=key).status_code,303)
-        report=self.get("/api/runs/1").json
-        self.assertEqual(len(report["result"]),8)
-        self.assertEqual(report["result"][1]["verdict"],"path_only")
-        self.assertEqual(self.post("/review/1",csrf=key).status_code,303)
-        self.assertEqual(self.post("/review/1",csrf=key).status_code,409)
+        self.assertEqual(self.post("/run",csrf=key).status_code,404)
+        self.assertIn("Access review",self.get("/").text)
         head={"Authorization":"Bearer "+self.conf["monitor_token"]}
-        self.assertIn("midwarden_runs_total 1",self.get("/metrics",headers=head).text)
+        self.assertIn("midwarden_assets",self.get("/metrics",headers=head).text)
         feed=self.get("/api/v1/events",headers=head).json
-        self.assertEqual(feed["events"][-1]["action"],"reviewed")
+        self.assertEqual(feed["events"][-1]["action"],"login")
         self.assertEqual(self.get("/api/v1/events?after="+str(feed["next"]),headers=head).json["events"],[])
         self.assertEqual(self.post("/logout",csrf=key).status_code,302)
         self.assertEqual(self.get("/api/runs/1").status_code,401)
@@ -99,8 +95,8 @@ class TestAdmin(unittest.TestCase):
             self.assertEqual(r.status_code,expected)
             if expected==302:
                 form=csrf(self.get("/"))
-                self.assertEqual(self.post("/run",csrf=form).status_code,303 if groups==["ops"] else 403)
-                self.assertEqual(self.post("/review/1",csrf=form).status_code,303 if groups==["ops"] else 403)
+                self.assertEqual(self.get("/").status_code,200)
+                if groups==["audit"]: self.assertEqual(self.post("/manage",csrf=form,op="assign").status_code,403)
                 self.assertEqual(self.post("/logout",csrf=form).status_code,200)
 
 if __name__=="__main__":

@@ -84,8 +84,12 @@ def decision_inputs(a):
     return a+[1]*(14-len(a))
 VERDICTS=['inconclusive','supported','exception','pending','conflict','path_only']
 def frame(kind, values):
-    require(type(kind) is int and 1 <= kind <= 7)
-    if kind in (4, 5):
+    require(type(kind) is int and 1 <= kind <= 15)
+    if kind >= 8:
+        count = (4,4,6,5,12,14,10,6)[kind-8]
+        require(len(values)==count and all(type(x) is int and 0<=x<=4294967295 for x in values))
+        fields = list(values) + [0] * (14-count)
+    elif kind in (4, 5):
         count = 4 if kind == 4 else 3
         require(len(values) == count and all(type(x) is int and 0 <= x < 4102444800 for x in values))
         require(values[0] in (0, 1, 2))
@@ -102,9 +106,44 @@ def frame(kind, values):
 def native(batch, binary=None):
     """Only closed typed propositions enter the native engine."""
     if not batch:return []
+    if batch[0][0] == 31:
+        require(len(batch)==1)
+        return walk(*batch[0][1],binary=binary)
     payload=b''.join(frame(kind,v) for kind,v in batch)
+    require(len(payload)<=8388608)
+    raw=execute(payload,binary)
+    require(len(raw)==len(batch)*4,'native output length')
+    return [VERDICTS[n[0]] for n in struct.iter_unpack('<I',raw)]
+
+def execute(payload,binary):
     path=Path(binary or Path(__file__).resolve().with_name('mw-native')).resolve()
     run=subprocess.run([str(path)],input=payload,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
                        check=True,cwd='/',timeout=12,env={'LANG':'C'},close_fds=True)
-    require(len(run.stdout)==len(batch)*4,'native output length')
-    return [VERDICTS[n[0]] for n in struct.iter_unpack('<I',run.stdout)]
+    return run.stdout
+
+def walk(start, edges, reverse=False, binary=None):
+    # Intern names without hashing. The native worker selects the parent edge.
+    vertices={start:0}
+    relations='invoke delegate runs_as grants member access depends'.split()
+    encoded=bytearray()
+    require(len(edges)<=100000)
+    for link in edges:
+        a,b=[vertices.setdefault(link[k],len(vertices)) for k in ('src','dst')]
+        rel=link['rel']
+        encoded.extend(struct.pack('<3I',a,b,1+relations.index(rel) if rel in relations else 0))
+    require(len(vertices)<=100000)
+    request=struct.pack('<6I40x',0x4d570003,31,0,len(vertices),len(edges),int(reverse))
+    raw=execute(request+encoded,binary)
+    require(len(raw)==4*(1+len(vertices)))
+    limited,*parents=struct.unpack('<%dI'%(len(vertices)+1),raw)
+    paths={start:[]}
+    for name,i in vertices.items():
+        if not parents[i]:continue
+        path=[]
+        while i:
+            require(0<parents[i]<=len(edges) and len(path)<12)
+            edge=edges[parents[i]-1]
+            path.append(edge['id'])
+            i=vertices[edge['dst' if reverse else 'src']]
+        paths[name]=path[::-1]
+    return paths,bool(limited)

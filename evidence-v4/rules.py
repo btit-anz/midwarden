@@ -62,18 +62,14 @@ class Evidence:
             owner=owner or a.get('owner') or self.cfg['team'],reason=description,
             evidence=mark(f) if '_source' in f else [],detail=detail or {}))
     def traverse(self,start,reverse=False,exclude=None,add=None):
-        todo=[(start,[])]; paths={start:[]};limited=False
-        allowed={'invoke','delegate','runs_as','grants','member','access','depends'}
-        for src,path in todo:
-            es=list((self.rev if reverse else self.edges).get(src,[]))
-            if add and add['dst' if reverse else 'src']==src:es.append(add)
-            for e in es:
-                if e['rel'] not in allowed or e['id']==exclude:continue
-                dst=e['src' if reverse else 'dst']
-                if dst in paths:continue
-                if len(paths)>=2000 or len(path)>=12:limited=True;continue
-                paths[dst]=path+[e['id']];todo.append((dst,paths[dst]))
-        return paths,limited
+        edges=[e for group in self.edges.values() for e in group if e['id']!=exclude]
+        if add:edges.append(add)
+        return self.evaluate([(31,(start,edges,reverse))])
+    def separation(self,rights,pending=()):
+        pairs=self.cfg['sod']
+        frames=[(9,[truth(a in rights),truth(b in rights),truth(a in pending),truth(b in pending)])
+                for a,b in pairs]
+        return zip(pairs,self.evaluate(frames),strict=True)
     def impact(self,src,mode='current',link=None):
         ident(src); require(mode in ('current','remove','add'))
         if mode=='remove':
@@ -86,7 +82,7 @@ class Evidence:
         users,pu=self.traverse(src,True)
         consumers,pc=self.traverse(link['dst'] if link else src,True)
         direct={x['dst'] for x in self.edges[src] if x['rel'] in ('access','grants')}
-        def conflicts(vals):return [p for p in self.cfg['sod'] if set(p)<=set(vals)]
+        def conflicts(vals):return [p for p,v in self.separation(vals) if v=='exception']
         return dict(id=src,mode=mode,paths=after,consumers=sorted(set(consumers)-{src}),
                     callers=sorted(set(users)-{src}),controllers=[x['src'] for x in self.rev[src] if x['rel']=='configure'],
                     added=sorted(after.keys()-before.keys()),lost=sorted(before.keys()-after.keys()),
@@ -141,6 +137,22 @@ class Evidence:
             if cut['state'] in ('approved','final') and cut['effective']<=at and cut['grant']==r['grant'] and cut['asset']==r['asset']:
                 check('withdrawn',False);facts.append(mark(cut))
         check('trustedInputs',bool(self.coverage) and not self.dupes and not any(c['conflict'] or (c.get('gate') and (c.get('partial') or c['status']!='current')) for c in self.coverage))
+        # Rattle evaluates grant lifetime, delegation and the task binding.
+        ids_map={}
+        def code(s):
+            return 0 if not s else ids_map.setdefault(s,len(ids_map)+1)
+        mode=cap in ('partner','delegated') or r['engagement']!='none'
+        required=sensitive or not g or g.get('approval','required')=='required'
+        parts=[(8,[truth(g and g['state']=='active'),(g or {}).get('start',0),(g or {}).get('until',0),at])]
+        for pos in range(0,len(ids),6):
+            compare=[]
+            for k in ids[pos:pos+6]:compare.extend([code(r[k]),code((g or {}).get(k))])
+            parts.append((12,compare+[1]*(12-len(compare))))
+        parts.append((14,[code(r['subject']),code(r['asset']),checks.get('eligibleSponsor',0),
+                         checks.get('engagement',0) if mode else 2,checks.get('login',0),checks['scope'],
+                         checks.get('egress',1),truth(required),checks.get('boundConsent',0),checks.get('credential',1)]))
+        for i,v in enumerate(self.evaluate(parts)):
+            checks['native'+str(i)]={'supported':1,'exception':2,'inconclusive':0}.get(v,3)
         chunks=list(checks.values())
         result=self.evaluate([(1,chunks[n:n+14]) for n in range(0,len(chunks),14)])
         verdict=next((k for k in ('exception','conflict','inconclusive') if k in result),'supported')
@@ -323,9 +335,9 @@ class Evidence:
             pending={g['resource'] for g in self.by['grant'].values() if g['asset']==key and g['state']=='pending'}
             for g in self.by['grant'].values():
                 if g['asset']==key and relevant(g,now) and self.fresh(g):paths.setdefault(g['resource'],[g['id']])
-            for pair in self.cfg['sod']:
-                if set(pair)<=paths.keys()|pending:
-                    self.issue(('sod-effective-' if set(pair)<=paths.keys() else 'sod-proposed-')+digest(pair)[:8],
+            for pair,decision in self.separation(paths,pending):
+                if decision in ('exception','pending'):
+                    self.issue(('sod-effective-' if decision=='exception' else 'sod-proposed-')+digest(pair)[:8],
                         key,'high',a,'Potential separation of duties conflict. Usage is separate.',detail={'rights':pair})
             refs=[mark(a)]+[mark(i) for i in (owner,backup) if i]
             checks={'knownState':0 if a['state']=='unknown' else 2 if a['state']=='failed' else 1,'current':truth(live),'eligibleOwner':owner_check,

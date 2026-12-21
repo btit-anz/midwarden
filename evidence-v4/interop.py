@@ -105,7 +105,7 @@ def directory(read, evaluate):
             refs.append((group, ref))
             frames.append((6, [1, states.get(ref, 0), proposition(resolved)]))
     verdicts = evaluate(frames)
-    return dict(users=len(users), groups=len(groups), missingMemberLists=missing,
+    return dict(users=len(users), groups=len(groups), accounts=states, missingMemberLists=missing,
                 agentIdentity='unverified', directMemberships=[
                     dict(group=group, member=ref, verdict=v)
                     for (group, ref), v in zip(refs, verdicts, strict=True)])

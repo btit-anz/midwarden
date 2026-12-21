@@ -4,6 +4,67 @@
 // Modes 1-3 and 6-7 take propositions. Modes 4-5 also take UTC seconds.
 use std::io::{Read, Write};
 
+
+// Native breadth-first traversal. Frame 31 supplies a root, vertex count,
+// edge count and direction. Each edge has two vertex indices and a relation.
+// Return one plus the parent edge index for each reached vertex. A leading
+// word flags incomplete traversal. The host can render paths without deciding them.
+fn word06(input: &[u8], pos: usize) -> u32 {
+    u32::from_le_bytes([input[pos],input[pos+1],input[pos+2],input[pos+3]])
+}
+fn walk06(input: &[u8]) {
+    let root=word06(input,8) as usize;
+    let count=word06(input,12) as usize;
+    let edges=word06(input,16) as usize;
+    let reverse=word06(input,20);
+    assert!(root<count && count<=100000 && edges<=100000 && reverse<=1);
+    assert!(input.len()==64+edges*12);
+    let mut depth=Vec::new();
+    let mut parent=Vec::new();
+    let mut i=0;
+    while i<count {
+        depth.push(99u32);
+        parent.push(0u32);
+        i+=1;
+    }
+    depth[root]=0;
+    let mut limit=0u32;
+    let mut step=0u32;
+    let mut reached=1;
+    while step<=12 {
+        let mut changed=false;
+        i=0;
+        while i<edges {
+            let p=64+i*12;
+            let mut from=word06(input,p) as usize;
+            let mut to=word06(input,p+4) as usize;
+            let rel=word06(input,p+8);
+            assert!(from<count && to<count);
+            if reverse==1 { let tmp=from; from=to; to=tmp; }
+            if rel>=1 && rel<=7 && depth[from]==step && depth[to]==99 {
+                if reached>=2000 || step==12 { limit=1; }
+                else {
+                    depth[to]=step+1;
+                    parent[to]=(i+1) as u32;
+                    reached+=1;
+                    changed=true;
+                }
+            }
+            i+=1;
+        }
+        if !changed {break;}
+        step+=1;
+    }
+    let mut out=Vec::new();
+    out.extend_from_slice(&limit.to_le_bytes());
+    i=0;
+    while i<count {
+        out.extend_from_slice(&parent[i].to_le_bytes());
+        i+=1;
+    }
+    std::io::stdout().write_all(&out).unwrap();
+}
+
 fn main() {
     let mut input=std::io::stdin();
     let mut data=Vec::new();
@@ -14,6 +75,7 @@ fn main() {
         assert!(data.len()+n<=8388608);
         data.extend_from_slice(&buf[..n]);
     }
+    if data.len()>=64 && word06(&data,0)==0x4d570003 && word06(&data,4)==31 { walk06(&data); return; }
     assert!(data.len()>0 && data.len()%64==0);
     let mut out=Vec::new();
     let mut i=0;
@@ -23,16 +85,24 @@ fn main() {
         while j<16 {
             let p=i+j*4;
             v[j]=u32::from_le_bytes([data[p],data[p+1],data[p+2],data[p+3]]);
-            if j>=2 && v[1]!=4 && v[1]!=5 {assert!(v[j]<=3);}
+            if j>=2 && v[1]<=7 && v[1]!=4 && v[1]!=5 {assert!(v[j]<=3);}
             j+=1;
         }
-        assert!(v[0]==0x4d570003 && v[1]>=1 && v[1]<=7);
+        assert!(v[0]==0x4d570003 && v[1]>=1 && v[1]<=15);
         if v[1]>=4 {
             let mut decision=0u32;
             if v[1]==4 { decision=warden::accountable(v[2],v[3],v[4],v[5]); }
             if v[1]==5 { decision=warden::review_window(v[2],v[3],v[4]); }
             if v[1]==6 { decision=warden::scim_member(v[2],v[3],v[4]); }
             if v[1]==7 { decision=warden::agreement(v[2],v[3],v[4]); }
+            if v[1]==8 { decision=warden::window06(v[2],v[3],v[4],v[5]); }
+            if v[1]==9 { decision=warden::separation06(v[2],v[3],v[4],v[5]); }
+            if v[1]==10 { decision=warden::transition06(v[2],v[3],v[4],v[5],v[6],v[7]); }
+            if v[1]==11 { decision=warden::risk06(v[2],v[3],v[4],v[5],v[6]); }
+            if v[1]==12 { decision=warden::binding06(v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10],v[11],v[12],v[13]); }
+            if v[1]==13 { decision=warden::transaction06(v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10],v[11],v[12],v[13],v[14],v[15]); }
+            if v[1]==14 { decision=warden::delegation06(v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10],v[11]); }
+            if v[1]==15 { decision=warden::grant06(v[2],v[3],v[4],v[5],v[6],v[7]); }
             out.extend_from_slice(&decision.to_le_bytes());
             i+=64;
             continue;

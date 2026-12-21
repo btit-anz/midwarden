@@ -1,6 +1,6 @@
 # Run the evidence verifier
 
-Use this module when you want to check your own records. For an example that needs no directory or policy service, use the [Web Admin preview](../installer/). The installer runs an older version of the worker.
+Use this module to check records or rebuild the native worker. The [installer](../installer/) includes the compiled engine and [Web Admin](../webadmin/).
 
 ## Build and test
 

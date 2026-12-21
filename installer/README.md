@@ -1,38 +1,39 @@
-# midWarden Installer
+# Install and operate midWarden
 
-This installer runs eight fixed examples in Web Admin with a pinned Rattle worker. To check your own records, use the [current source](../evidence-v4/) instead. Start on a disposable Debian 13 amd64 machine with an ordinary account, Bash, curl, outbound HTTPS and sudo for missing OS packages. For the first source build, allow a substantial amount of time, RAM and free disk. The lab used a 40 GiB VM with 12 logical CPUs and a 100 GB disk. These are test conditions, not minimum requirements.
+Use a dedicated, ordinary account on Debian 13 amd64 with Bash, curl, gzip, tar, util-linux, Python 3.13, venv, OpenSSL and trusted CA certificates. Allow outbound HTTPS to GitHub and PyPI. The installer can ask sudo to install missing Python and OpenSSL packages. It refuses to run as root.
 
 ```bash
 curl -fsSL https://midwarden.org/install.sh | bash
 ```
 
-From a reviewed checkout, run `bash installer/install.sh` from its root. The [network command](https://midwarden.org/install.sh) checks the archive digest for [preview 8c71153](https://github.com/btit-anz/midwarden/tree/8c711531db47c528f9354845274d9995fe341c22). To repeat the same build later, record the commit you used. There is no signed public binary distribution.
+To inspect the script first, download it with curl and read it before running it with Bash. The published script pins the GitHub commit and checks the archive SHA-256. From an independently reviewed checkout, run `bash installer/install.sh`. Both paths install the same application. Hashes protect the pinned inputs. Distribution still depends on the trusted release site and GitHub. There is no independent release signature.
 
-## What happens
+## First sign-in
 
-1. Check architecture, account and required software. Request OS packages through apt where necessary. The installer refuses to run as root.
-2. Fetch the pinned pilot archive and compare its SHA-256. Fetch the exact upstream Rattle commit. Bootstrap Rust and Bazelisk if absent, build the compiler when needed and use the pilot’s native build checks.
-3. Create a private Python environment. Run 1,419 decision cases, reject malformed batches, compare the eight dashboard verdicts and test the admin and identity flows before activation.
-4. Keep protected credentials and SQLite history under `~/.local/share/midwarden/state`. Cache the worker by pilot revision. Activate a release via the `current` symlink. Install a systemd user service when available, otherwise run in the foreground.
-5. Open [Web Admin](http://127.0.0.1:8787) locally. For a remote lab use an SSH tunnel ending at that host’s loopback port 8787. Read only the `local_token` field of `state/config.json` in a private terminal. Keep it out of logs, issues and shell history.
+1. Open [Web Admin](http://127.0.0.1:8787/) on the host. For a remote server, tunnel the same loopback port over SSH.
+2. In a private terminal, read only the `local_token` field of `~/.local/share/midwarden/state/config.json`. Use it on the sign-in page. Keep it out of chat, logs and shell history.
+3. Review the host source. It groups processes by executable under the service account and leaves out arguments and environment variables. A partial source cannot authorise a call.
+4. Follow the [operator guide](../docs/operations.md) to configure external sources and target access. The installer creates unique local credentials. It cannot create accounts in your directory or infer who may approve access.
 
-The preview uses trusted synthetic fixtures. It does not enrol a tenant, create a database server, configure corporate SSO, change firewall rules or deploy the separate disposable midPoint and OpenBao lab.
+## Service and upgrades
 
-## Options
+The default location is `~/.local/share/midwarden`. Set `MW_HOME` to a private absolute path without spaces and `MW_PORT` to a free port before the first run. The installer retains the configured port on upgrade. It verifies both native digests, installs hash-pinned wheels and runs the policy and web tests in an isolated release before switching the current symlink. A previous installation keeps its configuration and database. Old demonstration runs stay outside the operational inventory.
 
-| Variable | Effect |
-| --- | --- |
-| `MW_HOME` | Absolute, private installation directory, mode 0700. No spaces. |
-| `MW_MODE` | `auto`, `foreground`, `service` or `check`. Check mode prepares and tests a release without activating it. |
-| `RATTLE_SOURCE` | Existing clean checkout at the pinned compiler revision. Otherwise the installer bootstraps in its private cache. |
-| `MW_NATIVE` | Optional absolute path to an existing lab candidate. Accepted only when its hash matches the recorded worker. No private binary is downloaded. |
+With a systemd user manager, the installer starts a user service and a five-minute maintenance timer. Check `systemctl --user status midwarden midwarden-check.timer` and `journalctl --user -u midwarden -u midwarden-check`. Arrange for a persistent user manager if the host must run after logout. Without one, Bash stays in the foreground. Use a supervisor for `current/start.sh` and schedule `current/mwctl maintenance` every five minutes. A nonzero maintenance status requires investigation. Expired grants also fail at decision time.
 
-Rerun the command to upgrade. The installer checks the cached binary and preserves state. A worker digest change requires an operator review before updating the pin in the configuration. The user service runs in the context of the installing account and follows its login lifecycle. Use a dedicated lab account. To run independently of a login, arrange user service persistence through the host administrator.
+Set `MW_MODE` to `service`, `foreground` or `check` to override automatic selection. The check mode stages and tests a release without activating it. Stop the old foreground process before upgrading. Preserve the old release and the backup until verification succeeds. For a previously customised or commercial deployment, test migration on a separate host first.
 
-## Stop, recover and remove
+## Backup and recovery
 
-For a user service use `systemctl --user status midwarden`, `journalctl --user -u midwarden` and `systemctl --user stop midwarden`. In foreground mode use Ctrl+C. Stop the service before taking a protected copy of the state directory. Record `readlink ~/.local/share/midwarden/current` before upgrading. To roll back, stop the service, restore a compatible state backup, repoint the current symlink to the recorded release and start the service. Never combine old credentials with a state copy you do not trust.
+```bash
+cd ~/.local/share/midwarden
+umask 077
+current/mwctl backup "$PWD/backups/manual-$(date +%s)"
+current/mwctl api integrity
+```
 
-To uninstall, disable the user unit with `systemctl --user disable --now midwarden`, remove the corresponding user unit file and reload the user manager. Archive required state securely before removing the private installation directory. OS packages and shared language toolchains remain installed.
+The backup uses the SQLite backup API, checks the database and audit chain, clears web sessions from the copy and saves both configuration files. Protect and encrypt the backup. It contains secrets. Back up referenced keys, trust files and the matching release separately.
 
-See [Web Admin operations](../webadmin/) for SSO, role mapping, log forwarding and the monitoring API.
+To recover, stop the service and timer and keep outbound access blocked. Preserve the existing state directory. Copy the three backup files into a new private state directory using mode 0600. Restore the matching release and referenced files. Set mode to observe in governance.json before starting. Run the integrity and summary commands and sign in. Reconcile revocations, outstanding requests and source updates since the backup. Rotate restored credentials before reconnecting targets. Never replay an uncertain call. A local hash chain cannot detect a complete rollback without an independent copy of the last trusted hash.
+
+On removal, stop and disable the service and timer, remove their user unit files and reload systemd. Revoke issued credentials and preserve required audit records before deleting any state.

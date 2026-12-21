@@ -1,34 +1,57 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="head"><div><small>Engineering preview / {{ g.role }}</small>
-<h1>Verification overview</h1><p>Native Rattle · <code>{{ worker }}</code> · {{ "Ready" if healthy else "Worker unavailable" }}</p></div>
-{% if g.role=='admin' %}<form action="/run" method="post"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button>Run 8 synthetic checks</button></form>{% endif %}</div>
-<div class="stats">
-{% for label,value in [('Runs',stats[0]),('Awaiting review',stats[1]),('Mean batch time',('%.1f ms'|format(stats[2])) if stats[0] else '—'),('Worker failures',errors)] %}
-<div><small>{{ label }}</small><strong>{{ value }}</strong></div>{% endfor %}</div>
-<section id="findings"><div class="bar"><h2>Findings{% if selected %} · Run {{ selected.id }}{% endif %}</h2>
-{% if selected %}<a href="/api/runs/{{ selected.id }}">Export JSON</a>{% endif %}</div>
-{% if selected %}
-<p>{{ selected.stamp }} · {{ selected.duration }} ms · Synthetic examples. Expand a finding to inspect the evidence.</p>
-{% set meaning={'path_only':'The original route closed. Review the separate login.','exception':'Access persisted beyond the deadline. Investigate the exposure.','conflict':'Resolve the conflicting observations.','inconclusive':'A required fact is missing or lacks authority.','pending':'The governance decision is outstanding.','supported':'Evidence supports this specific check.'} %}
-{% for row in rows %}
-<details><summary><span class="pill {{ row.verdict }}">{{ row.verdict.replace('_',' ') }}</span> {{ row.title }}</summary>
-<p>{{ meaning[row.verdict] }}</p>
-<dl>{% for key,val in row.evidence.items() %}<div><dt>{{ key.replace('_',' ') }}</dt><dd>{{ val }}</dd></div>{% endfor %}</dl>
-<p>Discarded observations · {{ row.discarded }}{% if row.first_denial_ms %} · First qualifying denial at {{ row.first_denial_ms }} ms{% endif %}{% if row.last_success_ms %} · Last success at {{ row.last_success_ms }} ms{% endif %}</p></details>
-{% endfor %}
-{% if selected.reviewed %}<p>Reviewed by {{ selected.reviewed }}. Findings preserved.</p>
-{% elif g.role=='admin' %}<form action="/review/{{ selected.id }}" method="post"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="quiet">Mark reviewed</button></form>{% endif %}
-{% else %}<p>There are no saved checks yet. An administrator can run the built-in examples to compare access withdrawal and payment evidence.</p>{% endif %}
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
+<div class="head"><div><small>Workload governance · {{ settings.get("mode","observe") }}</small>
+<h1>Access review</h1><p>Signed in as {{ g.actor }} · {{ g.role }} · Rattle {{ worker }}</p></div>
+{% if g.role=='admin' and settings.get('scim') %}<form action="/manage" method="post">{{ csrf() }}<button name="op" value="sync-scim">Refresh directory</button></form>{% endif %}</div>
+<div class="stats">{% for key,label in [('issues','Open findings'),('assets','Workloads'),('grants','Managed grants'),('unassigned','Unassigned')] %}
+<div><small>{{ label }}</small><strong>{{ data.totals[key] }}</strong></div>{% endfor %}</div>
+<section id="sources"><h2>Sources</h2>
+<p>Current means the source reported on time. A partial source covers only some records.</p>
+{% for item in data.coverage %}<div class="line"><b>{{ item.id }}</b><span>{{ item.records }} records · {{ item.scope }}</span>
+<span class="pill {{ 'supported' if item.status=='current' and not item.partial else '' }}">{{ item.status }}{% if item.partial %} · partial{% endif %}</span></div>{% endfor %}
+{% if settings.get('svid') and g.role=='admin' %}<form action="/manage" method="post">{{ csrf() }}<button name="op" value="check-svid">Verify workload certificate</button></form>{% endif %}
 </section>
-<div class="pair"><section id="history"><h2>Run history</h2>
-{% for r in recent %}<div class="line"><a href="/?run={{ r.id }}#findings">Run {{ r.id }}</a><span>{{ r.duration }} ms</span><span>{{ "Reviewed" if r.reviewed else "Open" }}</span></div>
-{% else %}<p>Run history will appear here.</p>{% endfor %}</section>
-<section id="integrations"><h2>Integrations</h2>
-<p>Sign-in · {{ "OpenID Connect" if sso else "Local token" }}</p><p>Authenticated monitoring endpoints</p>
-<p><code>/metrics</code> · Prometheus<br><code>/api/v1/events</code> · Audit feed</p>
-<p>Health checks<br><code>/healthz</code> · <code>/readyz</code></p>
-<p>Structured logs go to standard output. Monitoring uses a separate read-only token.</p></section></div>
-<section id="audit"><h2>Audit activity</h2><p>Most recent 15 events · UTC</p>
-{% for event in events %}<div class="line"><time>{{ event.stamp }}</time><b>{{ event.action.replace('_',' ') }} {{ event.ref }}</b><code>{{ event.actor }}</code></div>{% endfor %}</section>
+<section id="findings"><h2>Review queue</h2><p>Assign a finding to someone who can check the source. Assignment keeps the finding open.</p>
+{% for i in data.issues %}
+<details><summary><span class="pill {{ 'exception' if i.severity in ('high','critical') else '' }}">{{ i.severity }}</span>{{ i.rule|replace('-',' ')|capitalize }} · {{ i.asset }}</summary>
+<p>{{ i.reason }}</p><p>{{ i.case.assignee or 'Unassigned' }} {{ i.case.reference }}</p>
+{% if g.role=='admin' %}<form class="inputs" action="/manage" method="post">{{ csrf() }}
+<input type="hidden" name="id" value="{{ i.id }}"><input type="hidden" name="version" value="{{ i.case.version }}">
+<label>Assignee<input name="assignee" required></label><label>Ticket reference<input name="reference" required></label>
+<button name="op" value="assign">Assign</button></form>{% endif %}</details>
+{% else %}<p>No findings in the current scope.</p>{% endfor %}</section>
+<section id="inventory"><h2>Workloads</h2>
+{% for item in data.assets %}<details><summary>{{ item.title }} · {{ item.verdict }}</summary>
+<dl>{% for k in ['id','source','type','owner','state','uses'] %}<div><dt>{{ k }}</dt><dd>{{ item[k] or '—' }}</dd></div>{% endfor %}</dl>
+<p>Source references</p><code>{{ item.evidence|tojson }}</code></details>
+{% else %}<p>Connect a source to start discovery.</p>{% endfor %}</section>
+<section id="grants"><h2>Managed grants</h2>
+<p>An owner accepts responsibility. A different reviewer certifies access. An administrator can then issue a short-lived key.</p>
+{% for item in data.grants %}<details><summary><span class="pill {{ 'supported' if item.state==3 else '' }}">{{ item.status }}</span>{{ item.id }} · {{ item.spec.tool }}</summary>
+<dl><div><dt>Owner</dt><dd>{{ item.owner }}</dd></div><div><dt>Reviewer</dt><dd>{{ item.reviewer or 'Pending' }}</dd></div>
+{% for key,value in item.spec.items() %}<div><dt>{{ key }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+{% if g.role in ('admin','reviewer','owner') %}
+<form method="post" action="/manage">{{ csrf() }}<input type="hidden" name="id" value="{{ item.id }}"><input type="hidden" name="version" value="{{ item.version }}">
+{% if item.state==1 and item.owner==g.actor %}<button name="op" value="accept">Accept ownership</button>{% endif %}
+{% if item.state==2 and g.role=='reviewer' %}<button name="op" value="certify">Certify access</button>{% endif %}
+{% if item.state==3 and g.role=='reviewer' %}<label>Run<input required name="run"></label><label>Request<input name="request" required></label><button name="op" value="approve-task">Approve this task for five minutes</button>{% endif %}
+{% if item.state==3 and g.role=='admin' %}<button name="op" value="rotate">Issue replacement key</button> <button name="op" value="review">Suspend for review</button>{% endif %}
+{% if item.state in (2,3) and (g.role=='admin' or item.owner==g.actor) %}<button class="danger" name="op" value="revoke">Revoke gateway key</button>{% endif %}
+{% if item.state==4 and g.role=='admin' %}<button class="danger" name="op" value="confirm">Apply configured remediation and check result</button>{% endif %}
+{% if item.state==5 and g.role=='admin' %}<button name="op" value="retire">Retire grant</button>{% endif %}
+</form>{% endif %}</details>
+{% else %}<p>No grants yet. An administrator can nominate an owner for a configured route.</p>{% endfor %}
+{% if g.role=='admin' %}
+<details><summary>Register a grant</summary>
+{% if settings.get('routes') %}<form method="post" action="/manage" class="inputs">{{ csrf() }}
+{% for field in ['id','owner']+fields+['schema','until','arguments'] %}
+<label>{{ {'id':'Grant ID','until':'Expiry (Unix seconds)','arguments':'Exact tool arguments (JSON)','schema':'Approved tool digest'}.get(field,field|capitalize) }}<input name="{{ field }}" required></label>
+{% endfor %}<button name="op" value="nominate">Nominate owner</button></form>
+{% else %}<p>Define an approved destination in governance.json before registering access.</p>{% endif %}</details>{% endif %}</section>
+<section id="tasks"><h2>Tool calls</h2><p>Released means the gateway returned a result. Confirm delivery to the recipient separately.</p>
+{% for task in data.jobs %}<div class="line"><b>{{ task.grant_id }}</b>{{ task.run }} / {{ task.ref }}<span class="pill">{{ task.phase }}</span></div>
+{% else %}<p>No calls recorded.</p>{% endfor %}</section>
+<section id="audit"><h2>Audit trail</h2>
+{% for row in data.history %}<details><summary>{{ row.seq }} · {{ row.action }} · {{ row.actor }}</summary><p>{{ row.ref }}</p><code>{{ row.data }}</code></details>{% endfor %}</section>
 {% endblock %}

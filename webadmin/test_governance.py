@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: Apache-2.0
+import json,time,tempfile,os,hashlib,importlib,unittest
+from pathlib import Path
+
+class TestGovernance(unittest.TestCase):
+    def setUp(self):
+        folder=tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root=Path(__file__).resolve().parents[1]
+        path=Path(folder.name)
+        os.environ['MW_STATE']=str(path)
+        pin=hashlib.sha256((root/'midwarden').read_bytes()).hexdigest()
+        cfg=dict(url='http://127.0.0.1:8787',session_key='throwaway',local_token='local',monitor_token='monitor',worker_sha256=pin)
+        (path/'config.json').write_text(json.dumps(cfg))
+        roles=['admin','owner','reviewer','reader','source','policy']
+        settings=dict(principals={r:dict(role=r,token='disposable-test-principal-token-06-'+r) for r in roles},
+                      routes=dict(internal=dict(tools=dict(summary='a'*64),actions=['read','write'])),
+                      sources=dict(source=dict(ttl=600,gate=True,partial=False,scope='workloads',source='urn:mw:local',kinds=['asset','link'])))
+        (path/'governance.json').write_text(json.dumps(settings))
+        import app
+        self.module=importlib.reload(app)
+        self.client=self.module.app.test_client()
+        self.scope=dict(asset='service',subject='service',resource='file',route='internal',tool='summary',action='read',
+            purpose='report',session='sess',revision='v1',recipient='none',schema='a'*64,arguments={'record':'test'})
+        self.t=int(time.time())
+        self.request=dict(**self.scope,grant='g',run='run',request='r')
+        self.nomination=dict(**self.scope,owner='owner',id='g',until=self.t+3600)
+    def post(self,op,data,role='admin',status=200,token=None):
+        path=op if op.startswith('/') else '/api/v1/'+op
+        r=self.client.post(path,base_url='http://127.0.0.1:8787',json=data,headers={'Authorization':'Bearer '+(token or 'disposable-test-principal-token-06-'+role)},
+                content_type='application/cloudevents+json' if op=='/events' else 'application/json')
+        self.assertEqual(r.status_code,status,(path,r.status_code))
+        return r.json
+    def ingest(self):
+        from datetime import datetime,timezone
+        d=dict(specversion='1.0',id='ev',source='urn:mw:local',type='ai.midwarden.inventory.v1',datacontenttype='application/json',
+               time=datetime.fromtimestamp(self.t,timezone.utc).isoformat(),
+               data=dict(scope='workloads',observed=self.t,complete=True,
+                   facts=[dict(id='service',kind='asset',state='active',type='service',mode='managed',at=self.t)]))
+        self.assertTrue(self.post('/events',d,'source')['updated'])
+        self.assertTrue(self.post('/events',d,'source')['duplicate'])
+        self.post('/events',dict(d,type='bad'),'source',400)
+    def issue(self):
+        self.ingest()
+        self.post('nominate',self.nomination)
+        self.post('accept',dict(id='g',version=1),'admin',400)
+        self.post('accept',dict(id='g',version=1),'owner')
+        self.post('certify',dict(id='g',version=2),'admin',400)
+        self.post('certify',dict(id='g',version=2),'reviewer')
+        return self.post('rotate',dict(id='g',version=3))['credential']
+    def test_workflow(self):
+        token=self.issue()
+        self.assertFalse(self.post('/invoke',self.request,token=token)['executed'])
+        self.post('/invoke',dict(self.request,arguments={'record':'other'}),token=token,status=403)
+        self.post('/invoke',dict(self.request,recipient='another'),token=token,status=403)
+        self.post('rotate',dict(id='g',version=3),status=400)
+        fresh=self.post('rotate',dict(id='g',version=4))['credential']
+        self.post('/invoke',self.request,token=token,status=400)
+        self.assertTrue(self.post('/invoke',self.request,token=fresh)['decision'])
+        self.post('revoke',dict(id='g',version=5))
+        self.post('/invoke',self.request,token=fresh,status=400)
+        self.assertEqual(self.post('confirm',dict(id='g',version=6))['status'],'revoked')
+        self.assertEqual(self.post('retire',dict(id='g',version=7))['status'],'retired')
+        self.assertTrue(self.post('integrity',{})['valid'])
+    def test_signoff(self):
+        self.request['subject']=self.nomination['subject']='person'
+        token=self.issue()
+        self.assertEqual(self.post('/invoke',self.request,token=token,status=403)['verdict'],'pending')
+        self.post('approve-task',dict(id='g',version=4,run='run',request='r'),'reviewer')
+        self.assertTrue(self.post('/invoke',self.request,token=token)['decision'])
+        self.post('/invoke',dict(self.request,run='another'),token=token,status=403)
+    def test_roles(self):
+        self.post('grants',{},'source',403)
+        self.post('nominate',self.nomination,'reader',403)
+        self.post('/events',{},'reader',403)
+        self.post('summary',{},token='denied',status=401)
+        res=self.post('/mcp',dict(id=1,jsonrpc='2.0',method='tools/list'),'reader')
+        self.assertEqual(len(res['result']['tools']),8)
+        self.assertIn('error',self.post('/mcp',dict(id=2,jsonrpc='2.0',method='tools/call',params=dict(name='midwarden_rotate')),'reader'))
+    def test_target_change(self):
+        token=self.issue()
+        self.module.settings['routes']['internal']['actions']=['write']
+        self.post('/invoke',self.request,token=token,status=403)
+    def test_signed_signal_required(self):
+        self.assertEqual(self.client.post('/signals',base_url='http://127.0.0.1:8787',data='bad',content_type='application/secevent+jwt').status_code,400)
+
+    def test_maintenance(self):
+        key=self.issue()
+        with self.module.db() as db:db.execute("UPDATE grants SET due=?",(self.t-1,))
+        self.post('/invoke',self.request,token=key,status=403)
+        self.assertEqual(self.post('maintain',{})['held'],['g'])
+        self.assertEqual(self.post('grants',{})['items'][0]['status'],'review')
+        self.post('/invoke',self.request,token=key,status=400)
+        url='http://127.0.0.1:8787'
+        path='/api/v1/cloudevents'
+        self.assertEqual(self.client.get(path,base_url=url).status_code,401)
+        headers=dict(Authorization='Bearer monitor')
+        data=json.loads(self.client.get(path,base_url=url,headers=headers).data)
+        self.assertEqual(data[-1]['data']['action'],'review')
+        self.assertFalse(json.loads(self.client.get(path+'?after='+str(data[-1]['data']['sequence']),base_url=url,headers=headers).data))
+    def test_conflicting_duties(self):
+        self.module.settings['policy']=dict(sod=[['read','write']])
+        self.issue()
+        self.post('nominate',dict(self.nomination,id='second',action='write'))
+        self.post('accept',dict(id='second',version=1),'owner')
+        self.post('certify',dict(id='second',version=2),'reviewer',400)
+    def test_uncertain_operation(self):
+        self.issue()
+        with self.module.db() as db:
+            db.execute("INSERT INTO tasks VALUES('testjob','g','job','a','uncertain',?,NULL)",(self.t-130,))
+        self.post('revoke',dict(id='g',version=4))
+        self.post('confirm',dict(id='g',version=5),status=400)
+        self.post('reconcile',dict(id='testjob',reference='case',outcome='not-applied'))
+        self.assertEqual(self.post('confirm',dict(id='g',version=5))['status'],'revoked')
+    def test_no_directory_write_in_observe(self):
+        self.module.settings['routes']['internal']['disableAccount']='service'
+        self.issue()
+        self.post('revoke',dict(id='g',version=4))
+        self.post('confirm',dict(id='g',version=5),status=400)
+    def test_audit_change(self):
+        self.issue()
+        with self.module.db() as db:db.execute("UPDATE history SET action='altered' WHERE seq=2")
+        self.post('integrity',{},status=400)
+
+if __name__=='__main__':unittest.main()

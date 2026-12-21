@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+release=$(dirname "$(realpath "$0")")
+export MW_STATE=$(realpath "$release/../../state")
+exec "$release/venv/bin/python" -B "$release/product/cli.py" "$@"

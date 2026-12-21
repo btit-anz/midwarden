@@ -1,0 +1,222 @@
+{
+  "asyncapi": "3.0.0",
+  "info": {
+    "title": "midWarden HTTP event channels",
+    "version": "0.6.0"
+  },
+  "channels": {
+    "inventory": {
+      "address": "/events",
+      "description": "HTTP POST with source bearer token",
+      "messages": {
+        "inventory": {
+          "name": "inventory",
+          "contentType": "application/cloudevents+json",
+          "payload": {
+            "type": "object",
+            "properties": {
+              "specversion": {
+                "const": "1.0"
+              },
+              "source": {
+                "type": "string"
+              },
+              "time": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "type": {
+                "const": "ai.midwarden.inventory.v1"
+              },
+              "datacontenttype": {
+                "const": "application/json"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "scope": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "observed": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "complete": {
+                    "const": true
+                  },
+                  "facts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "id",
+                        "at"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "scope",
+                  "observed",
+                  "complete",
+                  "facts"
+                ]
+              }
+            },
+            "required": [
+              "specversion",
+              "source",
+              "time",
+              "id",
+              "type",
+              "datacontenttype",
+              "data"
+            ]
+          }
+        }
+      }
+    },
+    "audit": {
+      "address": "/api/v1/cloudevents",
+      "description": "HTTP GET with monitor bearer token and optional after cursor",
+      "messages": {
+        "audit": {
+          "name": "audit",
+          "contentType": "application/cloudevents-batch+json",
+          "payload": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "specversion": {
+                  "const": "1.0"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "type": {
+                  "const": "ai.midwarden.audit.v1"
+                },
+                "datacontenttype": {
+                  "const": "application/json"
+                },
+                "data": {
+                  "type": "object",
+                  "properties": {
+                    "sequence": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "action": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "reference": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sequence",
+                    "action",
+                    "reference"
+                  ]
+                }
+              },
+              "required": [
+                "specversion",
+                "source",
+                "time",
+                "id",
+                "type",
+                "datacontenttype",
+                "data"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "session": {
+      "address": "/signals",
+      "description": "HTTP POST of an RS256 session revocation SET",
+      "messages": {
+        "session": {
+          "name": "session",
+          "contentType": "application/secevent+jwt",
+          "payload": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "operations": {
+    "inventory": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/inventory"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/inventory/messages/inventory"
+        }
+      ]
+    },
+    "audit": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/audit"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/audit/messages/audit"
+        }
+      ]
+    },
+    "session": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/session"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/session/messages/session"
+        }
+      ]
+    }
+  }
+}

@@ -87,3 +87,102 @@ pub fn agreement(policy: u32, target: u32, bound: u32) -> u32
     if policy != target { return 2; }
     1
 }
+
+// Signed-in accounts are distinct from task authority. Encoded booleans are
+// 1 yes, 2 no, 0 unknown. Only an explicit positive verdict can release work.
+#[total]
+pub fn window06(state: u32, start: u32, end: u32, now: u32) -> u32
+    ensures { result ≡ 1 → state ≡ 1 }
+{
+    if state == 0 || now == 0 || end == 0 { return 0; }
+    if state != 1 || start > now || end <= now || start >= end { return 2; }
+    1
+}
+
+#[total]
+pub fn separation06(first: u32, second: u32, proposed_first: u32, proposed_second: u32) -> u32
+{
+    if first == 1 && second == 1 { return 2; }
+    if (first == 1 || proposed_first == 1) && (second == 1 || proposed_second == 1) { return 3; }
+    if first == 0 || second == 0 { return 0; }
+    1
+}
+
+// A state transition requires both the right prior state and the actor relationship.
+// 1 accept owner, 2 certify, 3 revoke, 4 rotate, 5 complete remediation,
+// 6 start review, 7 retire. Codes describe permission, never execution.
+#[total]
+pub fn transition06(op: u32, state: u32, owner: u32, independent: u32, admin: u32, evidence: u32) -> u32
+    ensures { result ≡ 1 → evidence ≡ 1 }
+{
+    if evidence != 1 { return 0; }
+    if op == 1 && state == 1 && owner == 1 { return 1; }
+    if op == 2 && state == 2 && independent == 1 && admin == 1 { return 1; }
+    if op == 3 && (state == 2 || state == 3) && (owner == 1 || admin == 1) { return 1; }
+    if op == 4 && state == 3 && admin == 1 { return 1; }
+    if op == 5 && state == 4 && admin == 1 { return 1; }
+    if op == 6 && state == 3 && (admin == 1 || owner == 1) { return 1; }
+    if op == 7 && state == 5 && admin == 1 { return 1; }
+    2
+}
+
+#[total]
+pub fn risk06(sensitive: u32, external: u32, conflict: u32, delegated: u32, changed: u32) -> u32
+{
+    if changed != 2 || conflict != 2 { return 2; }
+    if sensitive != 2 || external != 2 || delegated != 2 { return 3; }
+    1
+}
+
+#[total]
+pub fn binding06(a: u32, b: u32, c: u32, d: u32, e: u32, f: u32,
+    g: u32, h: u32, i: u32, j: u32, k: u32, l: u32) -> u32
+    ensures { result ≡ 1 → a ≡ b }
+    ensures { result ≡ 1 → k ≡ l }
+{
+    if a == 0 || b == 0 || c == 0 || d == 0 || e == 0 || f == 0
+        || g == 0 || h == 0 || i == 0 || j == 0 || k == 0 || l == 0 { return 0; }
+    if a != b || c != d || e != f || g != h || i != j || k != l { return 2; }
+    1
+}
+
+#[total]
+pub fn transaction06(state: u32, now: u32, start: u32, end: u32, review: u32,
+    credential: u32, owner: u32, approval: u32, bound: u32, risk: u32,
+    trust: u32, replay: u32, authority: u32, revoked: u32) -> u32
+    ensures { result ≡ 1 → state ≡ 3 }
+    ensures { result ≡ 1 → bound ≡ 1 }
+    ensures { result ≡ 1 → trust ≡ 1 }
+    ensures { result ≡ 1 → revoked ≡ 2 }
+    ensures { result ≡ 1 → authority ≡ 1 }
+{
+    if state != 3 || revoked != 2 || replay != 2 || risk == 2 { return 2; }
+    if now == 0 || start == 0 || review == 0 || end == 0 || credential == 0 { return 0; }
+    if now < start || now >= end || now >= review || now >= credential { return 2; }
+    if owner != 1 || bound != 1 || trust != 1 || authority != 1 { return 2; }
+    if risk == 3 && approval != 1 { return 3; }
+    if risk != 1 && risk != 3 { return 0; }
+    1
+}
+
+#[total]
+pub fn delegation06(person: u32, actor: u32, sponsor: u32, mandate: u32, session: u32,
+    scope: u32, channel: u32, required: u32, approval: u32, credential: u32) -> u32
+    ensures { result ≡ 1 → scope ≡ 1 }
+    ensures { result ≡ 1 → credential ≡ 1 }
+{
+    if scope != 1 || channel != 1 || credential != 1 || actor == 0 || person == 0 { return 2; }
+    if mandate == 2 && person != actor { return 2; }
+    if mandate != 2 && (mandate != 1 || sponsor != 1 || session != 1) { return 2; }
+    if required != 2 && approval != 1 { return 2; }
+    1
+}
+
+#[total]
+pub fn grant06(active: u32, account: u32, membership: u32, verified: u32, observed: u32, current: u32) -> u32
+    ensures { result ≡ 1 → verified ≡ 1 }
+    ensures { result ≡ 1 → current ≡ 1 }
+{
+    if active != 1 || account != 1 || membership != 1 || verified != 1 || observed != 1 || current != 1 { return 2; }
+    1
+}
