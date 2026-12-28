@@ -126,3 +126,21 @@ class InventoryTests(unittest.TestCase):
         for records in ([ROW], [ROW, ROW]):
             self.assertNotIn(ROW['id'], encode_report(records, **OK))
             self.assertIn(inventory_ref(ROW['id']), encode_report(records, **OK))
+
+    def test_nested_labels(self):
+        from itertools import product
+        for label, sep, prefix, suffix in product(
+                ('token', 'secret', 'bearer'), (':', '_', '-'),
+                ('', 'svc:', 'svc/', 'svc.', 'svc+', 'svc@'),
+                ('', '@site', '/site', ':site', '.site', '+site')):
+            text = prefix + label + sep + 'X' * 16 + suffix
+            for value in (text, text.swapcase()):
+                record = dict(ROW, id=value)
+                for records in ([record], [record, record]):
+                    with self.assertRaisesRegex(InventoryError, '^invalid inventory$'):
+                        encode_report(records, **OK)
+                records = [dict(ROW, owner=value)]
+                result = owner_field_report(records, **OK)
+                self.assertEqual((result['rejected'], result['count'], result['status']),
+                                 (1, 1, 'incomplete'))
+                self.assertNotIn(value, encode_report(records, **OK))

@@ -21,6 +21,8 @@ from contract import ident
 PLACEHOLDERS = frozenset(('', 'missing', 'none', 'unknown', 'n/a', 'null',
                           'unassigned', 'unset', 'not set', 'na', 'nil', '-'))
 LABEL = re.compile(r"[\w .,&()'’/+-]{1,76}")
+LABELLED = re.compile(r'(?i)(?:^|[:@./+])(?:token|secret|bearer)[:_-]'
+                      r'[a-z0-9+]{16,}(?=[:@./+]|$)')
 TOKEN = re.compile(r"(?i)^(?:eyj|gh[pousr]_|github_pat_|sk-|xox[a-z]-|"
                    r"(?:akia|asia)[a-z0-9]{16}$|(?:token|secret|bearer)[:_-][a-z0-9+]{16,}$|"
                    r"[a-z0-9]{32,}$)")
@@ -34,6 +36,8 @@ def _valid(value):
     try:
         ident(value)
     except ValueError:
+        return False
+    if LABELLED.search(value):
         return False
     # Reject credential-shaped metadata, independently of output redaction.
     if re.fullmatch(r'(?i)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}', value):
