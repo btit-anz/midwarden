@@ -113,40 +113,27 @@ def event(c,actor,profile,d):
     journal(c,actor,'event',ref,dict(at=at,hash=h,updated=updated))
     return dict(updated=updated,duplicate=False)
 
-def _trusted_minimum_by_kind(settings):
-    """Optional trusted per-source population floors.
-
-    Configuration shape:
-      minimumByKind: {kind: integer floor}
-
-    Rules:
-      - absent: default-compatible, no effect
-      - keys must be declared kinds known to the configured source population
-      - values must be integers in 0..25000
-      - reject malformed, boolean, negative or out-of-range settings
-      - a floor is advisory only: it can only mark coverage partial and must not
-        clear or overwrite existing partial or stale state
+def _trusted_minimum_by_kind(profile):
+    """Local sources.<source>.minimumByKind, e.g. {"asset": 5}.
+    A lower bound detects some scope loss, never proves completeness.
     """
-    raw=settings.get('minimumByKind')
-    if raw is None:
-        return {}
-    require(type(raw) is dict)
-    floors={}
-    for kind, minimum in raw.items():
-        require(type(kind) is str and kind in TYPES)
-        require(type(minimum) is int and not isinstance(minimum, bool) and 0 <= minimum <= 25000)
-        floors[kind]=minimum
+    floors=profile.get('minimumByKind',{})
+    require(type(floors) is dict)
+    for kind,n in floors.items():
+        require(type(kind) is str and kind in TYPES and kind in profile['kinds'])
+        require(type(n) is int and 0<=n<=25000)
+    require(sum(floors.values())<=25000)
     return floors
-
 
 def facts(c,settings,evaluate):
     now=clock()
     items=[]
     coverage=[]
-    floors=_trusted_minimum_by_kind(settings)
+    require('minimumByKind' not in settings)
     profiles={'host':dict(ttl=600,kinds=['asset'],partial=True),**settings.get('sources',{})}
     if 'scim' in settings:profiles['scim']=dict(ttl=settings['scim'].get('ttl',900),kinds=['person','link'],partial=True)
     for name,p in profiles.items():
+        floors=_trusted_minimum_by_kind(p)
         row=c.execute('SELECT rowid,* FROM snapshots WHERE source=?',(name,)).fetchone()
         rows=loads(row['body']) if row else []
         if row:require(row['fingerprint']==digest(rows))
@@ -155,9 +142,10 @@ def facts(c,settings,evaluate):
         for f in rows:
             require(f['kind'] in p['kinds'])
             counts[f['kind']]+=1
-        partial=bool(p.get('partial',True)) or any(counts.get(kind,0) < minimum for kind, minimum in floors.items() if kind in counts)
+        shortfall=any(counts[kind]<n for kind,n in floors.items())
+        partial=p.get('partial',True) is not False or shortfall
         limit_note=p.get('limitNote','This source covers only the configured population.')
-        if rows and any(counts.get(kind,0) < minimum for kind, minimum in floors.items() if kind in counts):
+        if shortfall:
             limit_note='This source is incomplete for configured population floors.'
         coverage.append(dict(id=name,kinds=p['kinds'],stages=p.get('stages',[]),at=row['asof'] if row else 0,
             received=row['received'] if row else 0,status=status,partial=partial,count=len(rows),

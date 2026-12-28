@@ -67,7 +67,9 @@ for name,profile in principals.items():
     require(type(profile['token']) is str and len(profile['token'])>=32)
 tokens=[p['token'] for p in principals.values()]+[cfg['monitor_token'],cfg['local_token']]
 require(len(tokens)==len(set(tokens)))
+require('minimumByKind' not in settings)
 for name,profile in settings.get('sources',{}).items():
+    k._trusted_minimum_by_kind(profile)
     require(principals[name]['role']=='source' and profile['ttl']>0)
     require(profile['kinds'] and set(profile['kinds'])<=k.TYPES.keys())
 for name,route in settings.get('routes',{}).items():

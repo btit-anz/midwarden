@@ -1,20 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
-import json
-import os
 import sqlite3
-import tempfile
 import unittest
-from pathlib import Path
 
 import kernel as k
 
 
 class SourceFloorFactsTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.state = Path(self.tmp.name)
         self.db = sqlite3.connect(':memory:')
+        self.addCleanup(self.db.close)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(k.SCHEMA)
         self.now = k.clock()
@@ -31,6 +25,21 @@ class SourceFloorFactsTests(unittest.TestCase):
         ]
         k.snapshot(self.db, 'source', self.rows, self.now, 'source', self.now)
 
+    def config(self, floor):
+        profile = dict(self.base_settings['sources']['source'], minimumByKind=floor)
+        return dict(self.base_settings, sources={'source': profile})
+
+    def test_per_source_empty_and_bounds(self):
+        with self.assertRaises(ValueError):
+            self.facts(dict(self.base_settings, minimumByKind={'asset': 1}))
+        settings = self.config({'asset': 0})
+        settings['sources']['other'] = dict(settings['sources']['source'], minimumByKind={'asset': 25000})
+        k.snapshot(self.db, 'other', [], self.now, 'other')
+        cov = {x['id']: x for x in self.facts(settings).coverage}
+        self.assertFalse(cov['source']['partial'])
+        self.assertTrue(cov['other']['partial'])
+        self.assertEqual(cov['other']['limitNote'], 'This source is incomplete for configured population floors.')
+
     def facts(self, settings=None):
         return k.facts(self.db, settings or self.base_settings, evaluate=lambda batch: ['supported'] * len(batch))
 
@@ -40,14 +49,14 @@ class SourceFloorFactsTests(unittest.TestCase):
         self.assertFalse(source['partial'])
         self.assertEqual(source['limitNote'], 'This source covers only the configured population.')
 
-        settings = dict(self.base_settings, minimumByKind={'asset': 2, 'person': 1})
+        settings = self.config({'asset': 2, 'person': 1})
         report = self.facts(settings)
         source = next(item for item in report.coverage if item['id'] == 'source')
         self.assertFalse(source['partial'])
         self.assertEqual(source['limitNote'], 'This source covers only the configured population.')
 
     def test_floor_trips_partial_without_clearing(self):
-        settings = dict(self.base_settings, minimumByKind={'asset': 3, 'person': 1})
+        settings = self.config({'asset': 3, 'person': 1})
         report = self.facts(settings)
         source = next(item for item in report.coverage if item['id'] == 'source')
         self.assertTrue(source['partial'])
@@ -55,7 +64,7 @@ class SourceFloorFactsTests(unittest.TestCase):
         self.assertEqual(source['limitNote'], 'This source is incomplete for configured population floors.')
 
     def test_restored_and_unrelated_kinds_cannot_compensate(self):
-        settings = dict(self.base_settings, minimumByKind={'asset': 2, 'link': 1})
+        settings = self.config({'asset': 2, 'link': 1})
         report = self.facts(settings)
         source = next(item for item in report.coverage if item['id'] == 'source')
         self.assertTrue(source['partial'])
@@ -67,7 +76,8 @@ class SourceFloorFactsTests(unittest.TestCase):
         self.assertFalse(source['partial'])
 
     def test_already_partial_remains_partial(self):
-        settings = dict(self.base_settings, minimumByKind={'asset': 1})
+        settings = self.config({'asset': 1})
+        settings['sources']['source']['partial'] = True
         report = self.facts(settings)
         source = next(item for item in report.coverage if item['id'] == 'source')
         self.assertTrue(source['partial'])
@@ -75,7 +85,7 @@ class SourceFloorFactsTests(unittest.TestCase):
 
     def test_malformed_rejected(self):
         bad = [
-            {'asset': 1},
+            None, [], False, {'grant': 1}, {'asset': 25000, 'link': 1},
             {'asset': -1},
             {'asset': 25001},
             {'asset': True},
@@ -86,15 +96,15 @@ class SourceFloorFactsTests(unittest.TestCase):
         ]
         for floor in bad:
             with self.assertRaises(ValueError):
-                self.facts(dict(self.base_settings, minimumByKind=floor))
+                self.facts(self.config(floor))
 
     def test_unrelated_kind_keys_rejected(self):
         for floor in [{'unknown': 1}, {'asset': 1, 'ghost': 2}, {'link': 1, 'x': 0}]:
             with self.assertRaises(ValueError):
-                self.facts(dict(self.base_settings, minimumByKind=floor))
+                self.facts(self.config(floor))
 
     def test_existing_stale_state_is_preserved(self):
-        stale_settings = dict(self.base_settings, minimumByKind={'asset': 3})
+        stale_settings = self.config({'asset': 3})
         row = self.db.execute('SELECT asof,received,body,fingerprint FROM snapshots WHERE source=?', ('source',)).fetchone()
         self.db.execute('UPDATE snapshots SET asof=? WHERE source=?', (row['asof'] - 1000, 'source'))
         report = self.facts(stale_settings)
