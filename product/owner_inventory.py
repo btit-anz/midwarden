@@ -9,7 +9,10 @@ source freshness. Counts are record counts except conflicts (distinct IDs)
 and count (unique active IDs with absent or unusable owner fields).
 No raw identifiers, owner values or display labels are exported. Use
 inventory_ref on local identifiers for reconciliation. References are stable
-and linkable. Keep reports internal. Never submit credentials. The metadata
+and linkable under one key. Provide a dedicated 32-byte locally generated
+random key via reference_key, kept separate from records and reports.
+Key checks reject malformed and trivially repetitive input but cannot prove
+randomness. Rotation changes references. Keep reports internal. Never submit credentials. The metadata
 filter is a heuristic, not a secret scanner. Its reserved shapes are token,
 secret and bearer labels, AKIA/ASIA access-key IDs, GitHub gh[pousr]_ and
 github_pat_, GitLab glpat-, sk-, xox-letter-, eyJ and opaque strings. Other
@@ -22,6 +25,7 @@ service words (lowercase letters, 1 to 12 per word). token/service is invalid.
 from collections import Counter
 import json
 import hashlib
+import hmac
 import math
 import re
 from contract import ident
@@ -50,6 +54,8 @@ def _valid(value):
         ident(value)
     except ValueError:
         return False
+    if re.search(r'(?i)(?:^|[:@./+_-])[a-z0-9]{32,}(?=$|[:@./+_-])', value):
+        return False
     if FIXED.search(value):
         return False
     for match in LABELLED.finditer(value):
@@ -71,15 +77,22 @@ def _valid(value):
     return True
 
 
-def inventory_ref(key):
+def _require_key(reference_key):
+    if type(reference_key) is not bytes or len(reference_key) != 32 or len(set(reference_key)) < 16:
+        raise InventoryError('invalid inventory')
+
+
+def inventory_ref(key, *, reference_key=None):
     """Domain-separated, deterministic lookup reference for a local key."""
+    _require_key(reference_key)
     if not _valid(key):
         raise InventoryError('invalid inventory')
-    return hashlib.sha256(b'midwarden:owner-field:v2:' + key.encode('ascii')).hexdigest()
+    return hmac.new(reference_key, b'midwarden:owner-field:v3:' + key.encode('ascii'), hashlib.sha256).hexdigest()
 
 
-def owner_field_report(records, *, scope_complete=False, source_fresh=False):
+def owner_field_report(records, *, reference_key=None, scope_complete=False, source_fresh=False):
     """Return missing owner fields. Completeness describes input coverage only."""
+    _require_key(reference_key)
     if (type(records) is not list or type(scope_complete) is not bool
             or type(source_fresh) is not bool):
         raise InventoryError('invalid inventory')
@@ -110,9 +123,9 @@ def owner_field_report(records, *, scope_complete=False, source_fresh=False):
             missing.append(key)
     complete = scope_complete and source_fresh and not (
         conflicts or rejected or stale or unknown)
-    return dict(format='owner-field-presence-v2', status='complete' if complete
-                else 'incomplete', count=len(missing), missing=sorted(map(inventory_ref, missing)),
-                conflicts=sorted(map(inventory_ref, conflicts)), rejected=rejected, unknown_state=unknown,
+    return dict(format='owner-field-presence-v3', status='complete' if complete
+                else 'incomplete', count=len(missing), missing=sorted(inventory_ref(k, reference_key=reference_key) for k in missing),
+                conflicts=sorted(inventory_ref(k, reference_key=reference_key) for k in conflicts), rejected=rejected, unknown_state=unknown,
                 stale=stale)
 
 

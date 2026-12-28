@@ -2,7 +2,9 @@
 import unittest
 from owner_inventory import inventory_ref, InventoryError, encode_report, owner_field_report
 
-OK = dict(scope_complete=True, source_fresh=True)
+# Public test vector only. Never use these bytes for reports.
+KEY = bytes(range(32))
+OK = dict(reference_key=KEY, scope_complete=True, source_fresh=True)
 ROW = dict(id='workload-a', state='active')
 
 
@@ -11,8 +13,8 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(encode_report([dict(ROW, title='Never export', other='private'),
                                         dict(ROW, id='b', owner='team'),
                                         dict(ROW, id='c', state='disabled')], **OK),
-                         '{"conflicts":[],"count":1,"format":"owner-field-presence-v2",'
-                         '"missing":["71be92429c8d707ef565967044b3d302231d8bce4daa228fca82839db27eb7be"],"rejected":0,"stale":0,'
+                         '{"conflicts":[],"count":1,"format":"owner-field-presence-v3",'
+                         '"missing":["874fbf7584aa6de4ca3e5e7b4708b11542205c6395ed5a329edd0daba402875d"],"rejected":0,"stale":0,'
                          '"status":"complete","unknown_state":0}')
 
     def test_placeholders(self):
@@ -44,17 +46,17 @@ class InventoryTests(unittest.TestCase):
             pair = [dict(ROW, owner='team'), dict(ROW, owner=value)]
             self.assertEqual(encode_report(pair, **OK), encode_report(pair[::-1], **OK))
             report = owner_field_report(pair, **OK)
-            self.assertEqual(report['conflicts'], [inventory_ref('workload-a')])
+            self.assertEqual(report['conflicts'], [inventory_ref('workload-a', reference_key=KEY)])
             self.assertEqual((report['count'], report['status']), (0, 'incomplete'))
 
     def test_coverage(self):
         for flags in [{}, dict(source_fresh=True), dict(scope_complete=True)]:
-            self.assertEqual(owner_field_report([], **flags)['status'], 'incomplete')
+            self.assertEqual(owner_field_report([], reference_key=KEY, **flags)['status'], 'incomplete')
         self.assertEqual(owner_field_report([], **OK)['status'], 'complete')
         for value in [None, 1, 'true']:
             with self.assertRaises(InventoryError):
-                owner_field_report([], source_fresh=value)
-        self.assertEqual(owner_field_report([ROW])['stale'], 1)
+                owner_field_report([], reference_key=KEY, source_fresh=value)
+        self.assertEqual(owner_field_report([ROW], reference_key=KEY)['stale'], 1)
         for value in [True, None, 0]:
             report = owner_field_report([dict(ROW, stale=value)], **OK)
             self.assertEqual((report['stale'], report['status']), (1, 'incomplete'))
@@ -76,7 +78,7 @@ class InventoryTests(unittest.TestCase):
                                          dict(ROW, id='b', owner=key)], **OK)
             self.assertEqual((report['status'], report['count'], report['rejected']),
                              ('complete', 0, 0))
-            self.assertEqual(owner_field_report([dict(ROW, id=key)], **OK)['missing'], [inventory_ref(key)])
+            self.assertEqual(owner_field_report([dict(ROW, id=key)], **OK)['missing'], [inventory_ref(key, reference_key=KEY)])
 
     def test_credential_shapes(self):
         fixtures = [prefix + 'example' for prefix in
@@ -127,7 +129,7 @@ class InventoryTests(unittest.TestCase):
     def test_never_export_raw_metadata(self):
         for records in ([ROW], [ROW, ROW]):
             self.assertNotIn(ROW['id'], encode_report(records, **OK))
-            self.assertIn(inventory_ref(ROW['id']), encode_report(records, **OK))
+            self.assertIn(inventory_ref(ROW['id'], reference_key=KEY), encode_report(records, **OK))
 
     def test_nested_labels(self):
         from itertools import product
@@ -171,3 +173,33 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual((report['rejected'], report['count'], report['status']),
                              (1, 1, 'incomplete'))
             self.assertNotIn(value, encode_report(rows, **OK))
+
+    def test_reference_key(self):
+        other = bytes(reversed(KEY))
+        self.assertEqual(encode_report([ROW], **OK), encode_report([ROW], **OK))
+        self.assertNotEqual(inventory_ref('a', reference_key=KEY),
+                            inventory_ref('a', reference_key=other))
+        with self.assertRaisesRegex(InventoryError, '^invalid inventory$'):
+            encode_report([])
+        for key in (None, 'private', b'', KEY[:31], b'A' * 32, KEY + KEY, b'ab' * 16):
+            with self.assertRaisesRegex(InventoryError, '^invalid inventory$'):
+                encode_report([ROW], reference_key=key)
+            with self.assertRaisesRegex(InventoryError, '^invalid inventory$'):
+                inventory_ref('a', reference_key=key)
+
+    def test_delimited_opaque_runs(self):
+        from itertools import product
+        for size, alphabet, left, right in product(
+                (32, 40, 64), ('0123456789abcdef', 'abcdxyz789'), ':@./+_-', ':@./+_-'):
+            payload = (alphabet * 8)[:size]
+            for value in (payload, payload.upper()):
+                text = 'svc' + left + value + right + 'site'
+                item = dict(ROW, id=text)
+                for rows in ([item], [item, item]):
+                    with self.assertRaisesRegex(InventoryError, '^invalid inventory$'):
+                        encode_report(rows, **OK)
+                rows = [dict(ROW, owner=text)]
+                result = owner_field_report(rows, **OK)
+                self.assertEqual((result['rejected'], result['count'], result['status']),
+                                 (1, 1, 'incomplete'))
+                self.assertNotIn(text, encode_report(rows, **OK))
