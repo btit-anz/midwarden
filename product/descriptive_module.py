@@ -2,17 +2,17 @@
 """Correlate identifiers only. Callers must authenticate target evidence independently."""
 import re
 from contract import ident
-from owner_inventory import _valid
+from owner_inventory import _valid, PLACEHOLDERS
 
 
 def _reference(value):
-    """Reject unknown in any case, credential shapes and invalid identifiers.
+    """Reject inventory placeholders in any case, credential shapes and invalid identifiers.
 
     Opaque references follow inventory rules. Explicit sha256: hex digests
     are also supported. Missing join fields raise a fixed ValueError.
     """
     ident(value)
-    if value.casefold() == 'unknown' or not (
+    if value.casefold() in PLACEHOLDERS or not (
             re.fullmatch(r'sha256:[0-9a-f]{64}', value) or _valid(value)):
         raise ValueError('invalid identifier')
     return value

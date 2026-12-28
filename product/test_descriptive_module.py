@@ -59,15 +59,16 @@ class ReceiptBoundaryTests(unittest.TestCase):
             self.check_unknown(value)
 
 
-if __name__ == '__main__':
-    unittest.main()
+
 
 
 class ReservedReferences(unittest.TestCase):
     fields = dict(operation='deploy', revision='r1', source='source-a', route='route-x')
 
     def test_reserved(self):
-        for sample in ['unknown', 'Unknown', 'UNKNOWN', 'github_pat_demo', 'gho_demo',
+        from owner_inventory import PLACEHOLDERS
+        variants = [v for key in PLACEHOLDERS for v in (key, key.upper(), key.title())]
+        for sample in variants + ['unknown', 'Unknown', 'UNKNOWN', 'github_pat_demo', 'gho_demo',
                        'glpat-demo', 'xoxp-demo', 'AKIA'+'A'*16, 'ASIA'+'B'*16,
                        'token:sample', 'secret:sample', 'path/gho_demo']:
             for keys in [[key] for key in self.fields] + [list(self.fields)]:
@@ -78,7 +79,12 @@ class ReservedReferences(unittest.TestCase):
             self.assertEqual(result, dict(self.fields, receipt='unknown', status='unknown', verified=False))
 
     def test_opaque_references(self):
-        for sample in ['12345678-1234-1234-1234-123456789abc', 'sha256:'+'a'*64]:
+        for sample in ['rcpt-9', '12345678-1234-1234-1234-123456789abc', 'sha256:'+'a'*64]:
             result = describe_operation_target_evidence(**self.fields, receipt=dict(self.fields, durableReceipt=sample))
             self.assertEqual(result['receipt'], sample)
             self.assertFalse(result['verified'])
+            self.assertEqual(result['status'], 'unverified')
+
+
+if __name__ == '__main__':
+    unittest.main()
