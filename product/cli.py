@@ -71,7 +71,7 @@ def main():
             result['directory']=client('/api/v1/sync-scim',token,{})
         summary=client('/api/v1/summary',token,{})
         print(canonical(dict(held=len(result['held']),integrity=result['integrity']['valid'],summary=summary)))
-        if summary['critical'] or summary['current']!=summary['sources']:sys.exit(2)
+        if summary['source_shortfalls'] or summary['critical'] or summary['current']!=summary['sources']:sys.exit(2)
         return
     if args.cmd=='mcp':
         token=settings['principals']['reader']['token']

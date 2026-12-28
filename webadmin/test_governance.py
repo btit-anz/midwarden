@@ -138,7 +138,17 @@ class TestGovernance(unittest.TestCase):
             file.write_text(json.dumps(cfg))
             with self.assertRaises(ValueError): importlib.reload(self.module)
         cfg=json.loads(original)
-        cfg['sources']['source']['minimumByKind']={'asset':1}
+        for path,key in [('policy','minimumByKind'),('routes','minimumByKind'),
+                         ('source','minimumByKinds'),('source','minimumbykind'),('source','minimumByKind')]:
+            cfg=json.loads(original)
+            obj=cfg.setdefault('policy',{}) if path=='policy' else cfg['routes']['internal'] if path=='routes' else cfg['sources']['source']
+            obj[key]={'asset':1}
+            if path=='source':obj['gate']=False
+            file.write_text(json.dumps(cfg))
+            with self.assertRaises(ValueError):importlib.reload(self.module)
+        cfg=json.loads(original)
+        example=(Path(__file__).resolve().parents[1]/'docs/operations.md').read_text().split('Merge this entry into the sources object')[1].split('```json')[1].split('```')[0]
+        cfg['sources']['source']=json.loads(example)['inventory']
         file.write_text(json.dumps(cfg))
         app=importlib.reload(self.module).app
         self.assertEqual(app.test_client().get('/readyz',base_url='http://127.0.0.1:8787').status_code,200)
@@ -164,5 +174,55 @@ class TestGovernance(unittest.TestCase):
                           for i in ('service','second')]))
         self.assertTrue(self.post('/events',d,'source')['updated'])
         check(True)
+
+    def _dispatch_floor(self,when):
+        from unittest.mock import patch
+        settings=self.module.settings
+        settings['mode']='enforce'
+        settings['routes']['internal'].update(enabled=True,mcp={})
+        settings['sources']['source']['minimumByKind']={'asset':1}
+        token=self.issue()
+        calls=[]
+        def drop():
+            with self.module.db() as c:
+                self.module.k.snapshot(c,'source',[],self.t+1,'source')
+        def send(method,arguments):
+            calls.append(method)
+            if when=='during':drop()
+            return {'content':[{'text':'fixture'}]}
+        def rpc(*args):
+            if when=='before':drop()
+            return {'summary':'a'*64},send
+        with patch.object(self.module.protocols,'rpc',rpc):
+            answer=self.post('/invoke',self.request,token=token,status=200 if when=='never' else 403)
+        self.assertEqual(calls,[] if when=='before' else ['tools/call'])
+        with self.module.db() as c:
+            phase=c.execute('SELECT phase FROM tasks').fetchone()[0]
+        self.assertEqual(phase,dict(before='denied',during='withheld',never='released')[when])
+        self.assertEqual('result' in answer,when=='never')
+        self.assertIs(answer['decision'],when=='never')
+
+    def test_before_dispatch(self):self._dispatch_floor('before')
+    def test_during_dispatch(self):self._dispatch_floor('during')
+    def test_covered_dispatch(self):self._dispatch_floor('never')
+
+    def test_shortfall_monitoring(self):
+        from unittest.mock import patch
+        import runpy,sys
+        self.ingest()
+        profile=self.module.settings['sources']['source']
+        for minimum,partial,expected in [(2,False,1),(1,False,0),(0,True,0)]:
+            profile.update(minimumByKind={'asset':minimum},partial=partial)
+            summary=self.post('summary',{})
+            self.assertEqual(summary['source_shortfalls'],expected)
+            cli=runpy.run_path(str(Path(__file__).resolve().parents[1]/'product/cli.py'))
+            env=cli['main'].__globals__
+            env['settings']['principals']['operator']={'token':'fixture'}
+            env['client']=lambda url,*a: dict(held=[],integrity=dict(valid=True)) if url.endswith('maintain') else dict(summary,current=1,sources=1,critical=0)
+            with patch.object(sys,'argv',['mwctl','maintenance']):
+                if expected:
+                    with self.assertRaises(SystemExit) as caught:cli['main']()
+                    self.assertEqual(caught.exception.code,2)
+                else:cli['main']()
 
 if __name__=='__main__':unittest.main()

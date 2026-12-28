@@ -23,10 +23,15 @@ Merge this entry into the sources object in governance.json. Use the smallest po
 {
   "inventory": {
     "source": "urn:example:workloads", "scope": "storage",
-    "kinds": ["asset", "link"], "ttl": 600, "partial": false, "gate": true
+    "kinds": ["asset", "link"], "ttl": 600, "partial": false, "gate": true,
+    "minimumByKind": {"asset": 1}
   }
 }
 ```
+
+Optional population floors belong only in `sources.<principal>.minimumByKind`. Set each declared kind to an integer from 0 through 25000. The sum cannot exceed 25000. Positive floors require `gate: true`. Restart after editing. SCIM, routes, policy and top-level floors are rejected. Unknown source profile fields are rejected. Omit the field to retain the previous behaviour.
+
+Every record counts regardless of lifecycle state. Counts alone never establish completeness. A shortfall marks the source partial and blocks calls across gated routes until coverage recovers. Check the `source_shortfalls` summary and `midwarden_source_shortfalls` metric. Maintenance exits 2 on a shortfall. A flagged partial feed stays partial even when it meets the count.
 
 Send a structured CloudEvent to POST /events with the inventory bearer token and content type application/cloudevents+json. Give each snapshot a unique ID, an RFC 3339 time and the declared source. The type is ai.midwarden.inventory.v1. Set specversion to 1.0 as a string and datacontenttype to application/json. The data object includes scope, complete set to true, observed as Unix seconds and facts. Each fact requires a kind, an ID and a timestamp in the at field, expressed in Unix seconds. For an asset include type, mode and state. See the [field definitions](../evidence-v4/contract.py). The fact time precedes or equals the snapshot time, which precedes or equals observation. Resend a failed delivery with the same ID and content. A new snapshot replaces that source’s population.
 

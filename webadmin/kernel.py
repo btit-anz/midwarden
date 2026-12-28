@@ -117,20 +117,33 @@ def _trusted_minimum_by_kind(profile):
     """Local sources.<source>.minimumByKind, e.g. {"asset": 5}.
     A lower bound detects some scope loss, never proves completeness.
     """
+    require(type(profile) is dict and set(profile)<=set(
+        'source scope kinds ttl partial gate stages limitNote minimumByKind'.split()))
     floors=profile.get('minimumByKind',{})
     require(type(floors) is dict)
     for kind,n in floors.items():
         require(type(kind) is str and kind in TYPES and kind in profile['kinds'])
         require(type(n) is int and 0<=n<=25000)
     require(sum(floors.values())<=25000)
+    if any(floors.values()):require(profile.get('gate') is True)
     return floors
+
+def validate_floor_locations(settings):
+    def visit(obj,path):
+        if isinstance(obj,list):
+            for value in obj:visit(value,path+('*',))
+        if not isinstance(obj,dict):return
+        for key,value in obj.items():
+            if key.casefold().startswith('minimumbykind'):
+                require(key=='minimumByKind' and len(path)==2 and path[0]=='sources')
+            visit(value,path+(key,))
+    visit(settings,())
 
 def facts(c,settings,evaluate):
     now=clock()
     items=[]
     coverage=[]
-    require('minimumByKind' not in settings)
-    require('minimumByKind' not in settings.get('scim',{}))
+    validate_floor_locations(settings)
     profiles={'host':dict(ttl=600,kinds=['asset'],partial=True),**settings.get('sources',{})}
     if 'scim' in settings:profiles['scim']=dict(ttl=settings['scim'].get('ttl',900),kinds=['person','link'],partial=True)
     for name,p in profiles.items():
@@ -149,7 +162,7 @@ def facts(c,settings,evaluate):
         if shortfall:
             limit_note='This source is incomplete for configured population floors.'
         coverage.append(dict(id=name,kinds=p['kinds'],stages=p.get('stages',[]),at=row['asof'] if row else 0,
-            received=row['received'] if row else 0,status=status,partial=partial,count=len(rows),
+            received=row['received'] if row else 0,status=status,partial=partial,shortfall=shortfall,count=len(rows),
             records=len(rows),gate=p.get('gate',False),limitNote=limit_note,conflict=False,scope=p.get('scope',name)))
         for f in rows:
             items.append(dict(f,_source=name,_seq=row['rowid'],_stale=status!='current'))
@@ -295,7 +308,7 @@ def report(c,settings,evaluate):
                 severity='medium',rule='grant-'+grant['status'],reason=reason))
     assignment={r['id']:dict(r) for r in c.execute('SELECT * FROM tickets')}
     for i in d['issues']:i['case']=assignment.get(i['id'],dict(state='open',assignee='',version=0,reference=''))
-    d['totals'].update(issues=len(d['issues']),grants=len(d['grants']),unassigned=sum(not i['case']['assignee'] for i in d['issues']))
+    d['totals'].update(source_shortfalls=sum(x['shortfall'] for x in d['coverage']),issues=len(d['issues']),grants=len(d['grants']),unassigned=sum(not i['case']['assignee'] for i in d['issues']))
     return d
 
 def task_context(g,b):
