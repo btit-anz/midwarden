@@ -22,7 +22,7 @@ def missing_accountable_owners(records):
     missing = []
     for item in normalize_identities(records):
         owner = item.get('owner')
-        if owner in (None, '', 'missing'):
+        if not isinstance(owner, str) or owner.strip() in ('', 'missing'):
             missing.append(item)
     return missing
 
@@ -33,7 +33,7 @@ def report_missing_accountable_owners(records):
     return {
         'count': len(missing),
         'items': missing,
-        'status': 'complete' if missing or records == [] else 'complete',
+        'status': 'complete',
         'format': 'offline-inventory-v1',
     }
 

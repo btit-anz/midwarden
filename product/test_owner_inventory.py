@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import unittest
 
-import name
+import owner_inventory
 
 
 class TestMissingAccountableOwners(unittest.TestCase):
@@ -12,7 +12,7 @@ class TestMissingAccountableOwners(unittest.TestCase):
             {'id': 'workload-c', 'state': 'disabled', 'title': 'C'},
             {'id': 'workload-d', 'state': 'active', 'title': 'D', 'owner': ''},
         ]
-        report = name.report_missing_accountable_owners(records)
+        report = owner_inventory.report_missing_accountable_owners(records)
         self.assertEqual(report['count'], 2)
         self.assertEqual([item['id'] for item in report['items']], ['workload-a', 'workload-d'])
         self.assertEqual(report['items'][0]['title'], 'A')
@@ -22,5 +22,9 @@ class TestMissingAccountableOwners(unittest.TestCase):
             {'id': 'workload-z', 'state': 'active', 'title': 'Z', 'owner': 'owner-z'},
             {'id': 'workload-a', 'state': 'active', 'title': 'A', 'owner': 'owner-a'},
         ]
-        self.assertEqual(name.missing_accountable_owners(records), [])
-        self.assertEqual(name.encode_report(records), '{"count":0,"format":"offline-inventory-v1","items":[],"status":"complete"}')
+        self.assertEqual(owner_inventory.missing_accountable_owners(records), [])
+        self.assertEqual(owner_inventory.encode_report(records), '{"count":0,"format":"offline-inventory-v1","items":[],"status":"complete"}')
+
+    def test_whitespace_owner(self):
+        self.assertEqual(owner_inventory.report_missing_accountable_owners(
+            [{'id': 'service', 'state': 'active', 'owner': '  '}])['count'], 1)
