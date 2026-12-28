@@ -74,4 +74,3 @@ def owner_field_report(records, *, scope_complete=False, source_fresh=False):
 def encode_report(records, **coverage):
     return json.dumps(owner_field_report(records, **coverage), sort_keys=True,
                       separators=(',', ':'))
-

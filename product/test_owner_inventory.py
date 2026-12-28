@@ -64,4 +64,3 @@ class InventoryTests(unittest.TestCase):
                     dict(ROW, state=None), dict(ROW, state=['active'])]:
             report = owner_field_report([row], **OK)
             self.assertEqual((report['unknown_state'], report['status']), (1, 'incomplete'))
-
