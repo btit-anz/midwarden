@@ -185,7 +185,7 @@ class TestGovernance(unittest.TestCase):
         calls=[]
         def drop():
             with self.module.db() as c:
-                self.module.k.snapshot(c,'source',[],self.t+1,'source')
+                self.module.k.snapshot(c,'source',[],self.t+1,'source',self.t+1)
         def send(method,arguments):
             calls.append(method)
             if when=='during':drop()
