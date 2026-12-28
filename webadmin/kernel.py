@@ -119,6 +119,13 @@ def _trusted_minimum_by_kind(profile):
     """
     require(type(profile) is dict and set(profile)<=set(
         'source scope kinds ttl partial gate stages limitNote minimumByKind'.split()))
+    for flag in ('gate','partial'):
+        if flag in profile:require(type(profile[flag]) is bool)
+    for name in ('scope','limitNote'):
+        if name in profile:require(type(profile[name]) is str)
+    stages=profile.get('stages',[])
+    require(type(stages) is list and all(type(v) is str for v in stages))
+    require(type(profile.get('kinds')) is list and all(type(v) is str for v in profile['kinds']))
     floors=profile.get('minimumByKind',{})
     require(type(floors) is dict)
     for kind,n in floors.items():

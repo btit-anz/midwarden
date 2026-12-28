@@ -256,7 +256,9 @@ class TestGovernance(unittest.TestCase):
     def test_openapi_population_outputs(self):
         paths=json.loads((Path(__file__).resolve().parents[1]/'docs/openapi.json').read_text())['paths']
         def check(obj,schema):
-            self.assertIs(type(obj),dict(object=dict,array=list,integer=int,boolean=bool)[schema['type']])
+            self.assertIs(type(obj),dict(object=dict,array=list,integer=int,boolean=bool,string=str)[schema['type']])
+            if 'minimum' in schema:self.assertGreaterEqual(obj,schema['minimum'])
+            if 'enum' in schema:self.assertIn(obj,schema['enum'])
             if type(obj) is list:
                 for row in obj:check(row,schema['items'])
             if type(obj) is dict:
@@ -266,13 +268,25 @@ class TestGovernance(unittest.TestCase):
                 for key,sub in schema.get('properties',{}).items():
                     if key in obj:check(obj[key],sub)
         self.ingest()
-        for op in ('summary','coverage'):
-            schema=paths['/api/v1/'+op]['post']['responses']['200']['content']['application/json']['schema']
-            result=self.post(op,{})
-            check(result,schema)
-            if op=='summary':self.assertIs(type(result['source_shortfalls']),int)
-            else:
-                self.assertTrue(result['items'])
-                for row in result['items']:self.assertIs(type(row['shortfall']),bool)
+        def response_schema(op):
+            return paths['/api/v1/'+op]['post']['responses']['200']['content']['application/json']['schema']
+        summary=response_schema('summary')
+        coverage=response_schema('coverage')
+        row=coverage['properties']['items']['items']
+        for spec,key,kind in [(summary,'source_shortfalls','integer'),(row,'shortfall','boolean'),
+                              (row,'partial','boolean'),(row,'gate','boolean'),(row,'status','string')]:
+            self.assertIn(key,spec['required'])
+            self.assertEqual(spec['properties'][key]['type'],kind)
+        self.assertEqual(summary['properties']['source_shortfalls']['minimum'],0)
+        for floor in (2,1):
+            self.module.settings['sources']['source']['minimumByKind']={'asset':floor}
+            totals=self.post('summary',{})
+            report=self.post('coverage',{})
+            check(totals,summary)
+            check(report,coverage)
+            self.assertEqual(totals['source_shortfalls'],floor-1)
+            item=next(v for v in report['items'] if v['id']=='source')
+            self.assertIs(item['shortfall'],floor==2)
+            self.assertIs(item['partial'],floor==2)
 
 if __name__=='__main__':unittest.main()

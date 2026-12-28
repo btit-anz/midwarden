@@ -21,7 +21,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "required": [
+                    "source_shortfalls"
+                  ],
+                  "properties": {
+                    "source_shortfalls": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Sources below a configured record minimum, including missing sources. Freshness is independent."
+                    }
+                  }
                 }
               }
             }
@@ -200,7 +210,96 @@
                     "items": {
                       "type": "array",
                       "items": {
-                        "type": "object"
+                        "type": "object",
+                        "properties": {
+                          "shortfall": {
+                            "type": "boolean",
+                            "description": "At least one configured population floor was missed."
+                          },
+                          "partial": {
+                            "type": "boolean",
+                            "description": "Limited scope or a population shortfall."
+                          },
+                          "gate": {
+                            "type": "boolean",
+                            "description": "Required for gateway authorisation."
+                          },
+                          "conflict": {
+                            "type": "boolean",
+                            "description": "Competing source assertions."
+                          },
+                          "id": {
+                            "type": "string",
+                            "description": "Local source identifier."
+                          },
+                          "scope": {
+                            "type": "string",
+                            "description": "Configured source population."
+                          },
+                          "status": {
+                            "type": "string",
+                            "description": "Freshness, independent of record counts.",
+                            "enum": [
+                              "current",
+                              "stale",
+                              "unconnected"
+                            ]
+                          },
+                          "limitNote": {
+                            "type": "string",
+                            "description": "Coverage limitation for operators."
+                          },
+                          "at": {
+                            "type": "integer",
+                            "description": "Snapshot Unix time, or zero.",
+                            "minimum": 0
+                          },
+                          "received": {
+                            "type": "integer",
+                            "description": "Ingestion Unix time, or zero.",
+                            "minimum": 0
+                          },
+                          "count": {
+                            "type": "integer",
+                            "description": "Record count in the latest snapshot.",
+                            "minimum": 0
+                          },
+                          "records": {
+                            "type": "integer",
+                            "description": "Number of facts, including inactive records.",
+                            "minimum": 0
+                          },
+                          "kinds": {
+                            "type": "array",
+                            "description": "Configured record kinds.",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "stages": {
+                            "type": "array",
+                            "description": "Observation stages supplied by this source.",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "shortfall",
+                          "partial",
+                          "gate",
+                          "conflict",
+                          "id",
+                          "scope",
+                          "status",
+                          "limitNote",
+                          "at",
+                          "received",
+                          "count",
+                          "records",
+                          "kinds",
+                          "stages"
+                        ]
                       }
                     }
                   },
