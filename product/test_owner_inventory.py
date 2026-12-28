@@ -69,7 +69,8 @@ class InventoryTests(unittest.TestCase):
         uuid = 'c90dd352-7adb-4050-a24c-c960f62ac788'
         for key in [uuid, 'analytics-workload-service-in-northern-region-01',
                     'asia-pacific-ops', 'token-service', 'secret-manager',
-                    'bearer-service', 'akia-ops']:
+                    'bearer-service', 'akia-ops', 'token-exchange-service-prod',
+                    'secret-rotation-controller']:
             report = owner_field_report([dict(ROW, id=key, owner=uuid),
                                          dict(ROW, id='b', owner=key)], **OK)
             self.assertEqual((report['status'], report['count'], report['rejected']),
@@ -83,7 +84,7 @@ class InventoryTests(unittest.TestCase):
         fixtures += [prefix + 'X' * 16 for prefix in
                      ('AKIA', 'ASIA', 'token:', 'token_', 'token-',
                       'secret:', 'secret_', 'secret-', 'bearer:')]
-        fixtures += ['Z' * 32]
+        fixtures += ['Z' * 32, 'AbCdEfGhIjKlMnOpQrStUvWxYz-0123456789_abcdefGHIJKLMNop']
         for sample in fixtures:
             for value in [sample, sample.swapcase()]:
                 with self.assertRaisesRegex(InventoryError, '^invalid inventory$'):
@@ -93,3 +94,13 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual((report['status'], report['rejected'], report['count']),
                                  ('incomplete', 1, 1))
                 self.assertNotIn(value, encode_report(records, **OK))
+
+    def test_evidence_staleness(self):
+        for value in (True, None, 0, False):
+            row = dict(ROW, _stale=value, stale=False)
+            result = owner_field_report([row], **OK)
+            self.assertEqual(result['stale'], int(value is not False))
+            self.assertEqual(result['rejected'], int(type(value) is not bool))
+            self.assertEqual(result['status'], 'complete' if value is False else 'incomplete')
+        reverse = dict(ROW, _stale=False, stale=True)
+        self.assertEqual(owner_field_report([reverse], **OK)['status'], 'incomplete')

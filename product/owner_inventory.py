@@ -11,6 +11,7 @@ No owner or display label is exported. Identifiers are metadata only.
 """
 from collections import Counter
 import json
+import math
 import re
 from contract import ident
 
@@ -18,7 +19,7 @@ PLACEHOLDERS = frozenset(('', 'missing', 'none', 'unknown', 'n/a', 'null',
                           'unassigned', 'unset', 'not set', 'na', 'nil', '-'))
 LABEL = re.compile(r"[\w .,&()'’/+-]{1,76}")
 TOKEN = re.compile(r"(?i)^(?:eyj|gh[pousr]_|github_pat_|sk-|xox[a-z]-|"
-                   r"(?:akia|asia)[a-z0-9]{16}$|(?:token|secret|bearer)[:_-][a-z0-9_+-]{16,}$|"
+                   r"(?:akia|asia)[a-z0-9]{16}$|(?:token|secret|bearer)[:_-][a-z0-9+]{16,}$|"
                    r"[a-z0-9]{32,}$)")
 
 
@@ -31,6 +32,12 @@ def _valid(value):
         ident(value)
     except ValueError:
         return False
+    # Preserve human-readable slugs and canonical UUIDs while rejecting
+    # opaque, high-entropy URL-safe strings (including 40-byte tokens).
+    if re.fullmatch(r'[A-Za-z0-9_-]{40,}', value):
+        fractions = [n / len(value) for n in Counter(value).values()]
+        if -sum(f * math.log2(f) for f in fractions) >= 4.45:
+            return False
     return not TOKEN.match(value)
 
 
@@ -52,8 +59,8 @@ def owner_field_report(records, *, scope_complete=False, source_fresh=False):
         state = row.get('state')
         known = type(state) is str and state in ('active', 'disabled', 'retired')
         unknown += int(not known)
-        flag = row.get('stale', False)
-        stale += int(not source_fresh or flag is not False)
+        flags = (row.get('stale', False), row.get('_stale', False))
+        stale += int(not source_fresh or any(flag is not False for flag in flags))
         title = row.get('title', '')
         bad_title = 'title' in row and (type(title) is not str or
                                        len(title) > 76 or not LABEL.fullmatch(title))
@@ -61,7 +68,7 @@ def owner_field_report(records, *, scope_complete=False, source_fresh=False):
         absent = owner is None or (type(owner) is str and len(owner) <= 128
                                    and owner.strip().casefold() in PLACEHOLDERS)
         invalid = not absent and not _valid(owner)
-        rejected += int(bool(bad_title or invalid or type(flag) is not bool))
+        rejected += int(bool(bad_title or invalid or any(type(flag) is not bool for flag in flags)))
         if counts[key] == 1 and state == 'active' and (absent or invalid):
             missing.append(key)
     complete = scope_complete and source_fresh and not (
