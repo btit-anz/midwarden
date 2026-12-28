@@ -61,3 +61,24 @@ class ReceiptBoundaryTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ReservedReferences(unittest.TestCase):
+    fields = dict(operation='deploy', revision='r1', source='source-a', route='route-x')
+
+    def test_reserved(self):
+        for sample in ['unknown', 'Unknown', 'UNKNOWN', 'github_pat_demo', 'gho_demo',
+                       'glpat-demo', 'xoxp-demo', 'AKIA'+'A'*16, 'ASIA'+'B'*16,
+                       'token:sample', 'secret:sample', 'path/gho_demo']:
+            for keys in [[key] for key in self.fields] + [list(self.fields)]:
+                args = dict(self.fields, **dict.fromkeys(keys, sample))
+                with self.assertRaisesRegex(ValueError, '^invalid identifier$'):
+                    describe_operation_target_evidence(**args, receipt=dict(args, durableReceipt='rcpt-9'))
+            result = describe_operation_target_evidence(**self.fields, receipt=dict(self.fields, durableReceipt=sample))
+            self.assertEqual(result, dict(self.fields, receipt='unknown', status='unknown', verified=False))
+
+    def test_opaque_references(self):
+        for sample in ['12345678-1234-1234-1234-123456789abc', 'sha256:'+'a'*64]:
+            result = describe_operation_target_evidence(**self.fields, receipt=dict(self.fields, durableReceipt=sample))
+            self.assertEqual(result['receipt'], sample)
+            self.assertFalse(result['verified'])
