@@ -5,13 +5,13 @@ from descriptive_module import describe_operation_target_evidence
 
 
 class DescriptiveModuleTests(unittest.TestCase):
-    def test_joins_verified_fields(self):
+    def test_joins_unverified_fields(self):
         result = describe_operation_target_evidence(
             'deploy', 'r1', 'source-a', 'route-x',
             {'operation': 'deploy', 'revision': 'r1', 'source': 'source-a', 'route': 'route-x', 'durableReceipt': 'rcpt-9'}
         )
         self.assertEqual(result, dict(
-            operation='deploy', revision='r1', source='source-a', route='route-x', receipt='rcpt-9'))
+            operation='deploy', revision='r1', source='source-a', route='route-x', receipt='rcpt-9', verified=False, status='unverified'))
 
     def test_missing_or_mismatched_receipt_is_unknown(self):
         for receipt in (None, {}, {'operation': 'deploy'}, {'operation': 'deploy', 'revision': 'r1', 'source': 'source-a', 'route': 'other', 'durableReceipt': 'rcpt-9'}, {'operation': 'deploy', 'revision': 'r1', 'source': 'source-a', 'route': 'route-x'}):
@@ -28,6 +28,35 @@ class DescriptiveModuleTests(unittest.TestCase):
         result = describe_operation_target_evidence('deploy', 'r1', 'source-a', 'route-x', payload)
         self.assertEqual(result['receipt'], 'rcpt-9')
         self.assertNotIn('response', result)
+
+
+
+class ReceiptBoundaryTests(unittest.TestCase):
+    fields = dict(operation='deploy', revision='r1', source='source-a', route='route-x')
+    invalid = ['x'*129, 'a\nb', 'a b', 'eyJabc', 'BearerX', 'ghp_test',
+               'sk-test', 'xoxb-test', '', 12, None, True, [], {}]
+
+    def test_join_boundaries(self):
+        for key in self.fields:
+            for value in self.invalid:
+                with self.subTest(field=key, value=value):
+                    with self.assertRaises(ValueError) as error:
+                        describe_operation_target_evidence(**dict(self.fields, **{key:value}))
+                    self.assertEqual(str(error.exception), 'invalid identifier')
+
+    def check_unknown(self, receipt):
+        result = describe_operation_target_evidence(**self.fields, receipt=receipt)
+        self.assertEqual(result, dict(self.fields, receipt='unknown', verified=False, status='unknown'))
+
+    def test_independent_mismatches(self):
+        for key in self.fields:
+            for value in ['other', 7, None]:
+                self.check_unknown(dict(self.fields, durableReceipt='rcpt-9', **{key:value}))
+
+    def test_invalid_receipts(self):
+        for value in self.invalid + ['unknown']:
+            self.check_unknown(dict(self.fields, durableReceipt=value))
+            self.check_unknown(value)
 
 
 if __name__ == '__main__':

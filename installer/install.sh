@@ -41,6 +41,7 @@ py="$stage/venv/bin/python"
 (cd "$stage/evidence-v4"; mkdir -p .bin; ln -s ../../midwarden .bin/mw-native; "$py" -B -m unittest test_policy test_interop)
 (cd "$stage/webadmin"; "$py" -B -m unittest -v test_admin test_governance test_source_floor) >"$stage/verification.log" 2>&1 || { tail -24 "$stage/verification.log"; die 'Acceptance failed'; }
 (cd "$stage/product" && PYTHONPATH="$stage/evidence-v4" "$py" -B -m unittest test_owner_inventory) || die "Owner inventory acceptance failed"
+(cd "$stage/product" && PYTHONPATH="$stage/evidence-v4" "$py" -B -m unittest test_descriptive_module) || die "Target evidence acceptance failed"
 if [[ "$mode" == check ]]; then echo "Validated $stage"; exit 0; fi
 if [[ "$mode" == auto ]]; then
   if systemctl --user show-environment >/dev/null 2>&1; then mode=service; else mode=foreground; fi
