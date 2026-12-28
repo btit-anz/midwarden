@@ -7,10 +7,13 @@ scope and freshness attestations, not assertions from individual records.
 Only active, disabled and retired states are known. A stale flag overrides
 source freshness. Counts are record counts except conflicts (distinct IDs)
 and count (unique active IDs with absent or unusable owner fields).
-No owner or display label is exported. Identifiers are metadata only.
+No raw identifiers, owner values or display labels are exported. Use
+inventory_ref on local identifiers for reconciliation. References are stable
+and linkable; this is redaction, not anonymisation. Keep reports internal.
 """
 from collections import Counter
 import json
+import hashlib
 import math
 import re
 from contract import ident
@@ -32,13 +35,26 @@ def _valid(value):
         ident(value)
     except ValueError:
         return False
-    # Preserve human-readable slugs and canonical UUIDs while rejecting
-    # opaque, high-entropy URL-safe strings (including 40-byte tokens).
-    if re.fullmatch(r'[A-Za-z0-9_-]{40,}', value):
-        fractions = [n / len(value) for n in Counter(value).values()]
-        if -sum(f * math.log2(f) for f in fractions) >= 4.45:
+    # Reject credential-shaped metadata, independently of output redaction.
+    if re.fullmatch(r'(?i)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}', value):
+        return True
+    for part in [value] + re.split(r'[:@.]', value) + re.split(r'[:@./+]', value):
+        if TOKEN.match(part):
             return False
-    return not TOKEN.match(value)
+        if len(part) >= 32:
+            fractions = [n / len(part) for n in Counter(part).values()]
+            entropy = -sum(f * math.log2(f) for f in fractions)
+            mixed = any(c.isupper() for c in part) and any(c.islower() for c in part)
+            if entropy >= 4.45 or (mixed and entropy >= 3.8):
+                return False
+    return True
+
+
+def inventory_ref(key):
+    """Domain-separated, deterministic lookup reference for a local key."""
+    if not _valid(key):
+        raise InventoryError('invalid inventory')
+    return hashlib.sha256(b'midwarden:owner-field:v2:' + key.encode('ascii')).hexdigest()
 
 
 def owner_field_report(records, *, scope_complete=False, source_fresh=False):
@@ -73,9 +89,9 @@ def owner_field_report(records, *, scope_complete=False, source_fresh=False):
             missing.append(key)
     complete = scope_complete and source_fresh and not (
         conflicts or rejected or stale or unknown)
-    return dict(format='owner-field-presence-v1', status='complete' if complete
-                else 'incomplete', count=len(missing), missing=sorted(missing),
-                conflicts=conflicts, rejected=rejected, unknown_state=unknown,
+    return dict(format='owner-field-presence-v2', status='complete' if complete
+                else 'incomplete', count=len(missing), missing=sorted(map(inventory_ref, missing)),
+                conflicts=sorted(map(inventory_ref, conflicts)), rejected=rejected, unknown_state=unknown,
                 stale=stale)
 
 

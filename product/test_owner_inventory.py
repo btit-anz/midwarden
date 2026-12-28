@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import unittest
-from owner_inventory import InventoryError, encode_report, owner_field_report
+from owner_inventory import inventory_ref, InventoryError, encode_report, owner_field_report
 
 OK = dict(scope_complete=True, source_fresh=True)
 ROW = dict(id='workload-a', state='active')
@@ -11,8 +11,8 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(encode_report([dict(ROW, title='Never export', other='private'),
                                         dict(ROW, id='b', owner='team'),
                                         dict(ROW, id='c', state='disabled')], **OK),
-                         '{"conflicts":[],"count":1,"format":"owner-field-presence-v1",'
-                         '"missing":["workload-a"],"rejected":0,"stale":0,'
+                         '{"conflicts":[],"count":1,"format":"owner-field-presence-v2",'
+                         '"missing":["71be92429c8d707ef565967044b3d302231d8bce4daa228fca82839db27eb7be"],"rejected":0,"stale":0,'
                          '"status":"complete","unknown_state":0}')
 
     def test_placeholders(self):
@@ -44,7 +44,7 @@ class InventoryTests(unittest.TestCase):
             pair = [dict(ROW, owner='team'), dict(ROW, owner=value)]
             self.assertEqual(encode_report(pair, **OK), encode_report(pair[::-1], **OK))
             report = owner_field_report(pair, **OK)
-            self.assertEqual(report['conflicts'], ['workload-a'])
+            self.assertEqual(report['conflicts'], [inventory_ref('workload-a')])
             self.assertEqual((report['count'], report['status']), (0, 'incomplete'))
 
     def test_coverage(self):
@@ -70,12 +70,13 @@ class InventoryTests(unittest.TestCase):
         for key in [uuid, 'analytics-workload-service-in-northern-region-01',
                     'asia-pacific-ops', 'token-service', 'secret-manager',
                     'bearer-service', 'akia-ops', 'token-exchange-service-prod',
-                    'secret-rotation-controller']:
+                    'secret-rotation-controller',
+                    'platform/region-north/analytics-workload-service-01']:
             report = owner_field_report([dict(ROW, id=key, owner=uuid),
                                          dict(ROW, id='b', owner=key)], **OK)
             self.assertEqual((report['status'], report['count'], report['rejected']),
                              ('complete', 0, 0))
-            self.assertEqual(owner_field_report([dict(ROW, id=key)], **OK)['missing'], [key])
+            self.assertEqual(owner_field_report([dict(ROW, id=key)], **OK)['missing'], [inventory_ref(key)])
 
     def test_credential_shapes(self):
         fixtures = [prefix + 'example' for prefix in
@@ -104,3 +105,24 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(result['status'], 'complete' if value is False else 'incomplete')
         reverse = dict(ROW, _stale=False, stale=True)
         self.assertEqual(owner_field_report([reverse], **OK)['status'], 'incomplete')
+
+    def test_opaque_and_delimited_identifiers(self):
+        alphabet = 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789AbCd'
+        samples = [alphabet[:10]+sep+alphabet[10+len(sep):] for sep in ('/', '+', '/+')]
+        samples += [alphabet[:10]+'-_/'+alphabet[13:],
+                    alphabet[:30]+'-_', alphabet[:37]+'-_']
+        for sample in samples:
+            for value in (sample, 'svc:'+sample, 'svc/'+sample, sample+'@site'):
+                record = dict(ROW, id=value)
+                for records in ([record], [record, record]):
+                    with self.assertRaisesRegex(InventoryError, '^invalid inventory$'):
+                        encode_report(records, **OK)
+                report = owner_field_report([dict(ROW, owner=value)], **OK)
+                self.assertEqual((report['rejected'], report['count'], report['status']),
+                                 (1, 1, 'incomplete'))
+                self.assertNotIn(value, str(report))
+
+    def test_never_export_raw_metadata(self):
+        for records in ([ROW], [ROW, ROW]):
+            self.assertNotIn(ROW['id'], encode_report(records, **OK))
+            self.assertIn(inventory_ref(ROW['id']), encode_report(records, **OK))
