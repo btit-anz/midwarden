@@ -86,6 +86,10 @@ class SourceFloorFactsTests(unittest.TestCase):
     def test_malformed_rejected(self):
         with self.assertRaises(ValueError):
             self.facts(dict(self.base_settings, scim={'minimumByKind': {'person': 1}}))
+        self.base_settings['sources']['source']['minByKind']={'asset':1}
+        with self.assertRaises(ValueError):
+            self.facts()
+        del self.base_settings['sources']['source']['minByKind']
         bad = [
             None, [], False, {'grant': 1}, {'asset': 25000, 'link': 1},
             {'asset': -1},

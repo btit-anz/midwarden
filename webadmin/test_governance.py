@@ -125,6 +125,10 @@ class TestGovernance(unittest.TestCase):
     def test_floor_startup(self):
         file=self.module.STATE/'governance.json'
         original=file.read_text()
+        cfg=json.loads(original)
+        cfg['sources']['source']['minByKind']={'asset':1}
+        file.write_text(json.dumps(cfg))
+        with self.assertRaises(ValueError):importlib.reload(self.module)
         for bad in (True,-1,25001):
             cfg=json.loads(original)
             cfg['sources']['source']['minimumByKind']={'asset':bad}
@@ -215,6 +219,11 @@ class TestGovernance(unittest.TestCase):
             profile.update(minimumByKind={'asset':minimum},partial=partial)
             summary=self.post('summary',{})
             self.assertEqual(summary['source_shortfalls'],expected)
+            base='http://127.0.0.1:8787'
+            self.assertEqual(self.client.get('/metrics',base_url=base).status_code,401)
+            response=self.client.get('/metrics',base_url=base,headers={'Authorization':'Bearer monitor'})
+            self.assertEqual(response.status_code,200)
+            self.assertIn('midwarden_source_shortfalls '+str(expected),response.text.splitlines())
             cli=runpy.run_path(str(Path(__file__).resolve().parents[1]/'product/cli.py'))
             env=cli['main'].__globals__
             env['settings']['principals']['operator']={'token':'fixture'}
@@ -224,5 +233,46 @@ class TestGovernance(unittest.TestCase):
                     with self.assertRaises(SystemExit) as caught:cli['main']()
                     self.assertEqual(caught.exception.code,2)
                 else:cli['main']()
+
+    def test_second_gate_independent_of_asset(self):
+        token=self.issue()
+        self.module.settings['sources']['directory']=dict(
+            kinds=['person'],ttl=600,partial=False,gate=True,minimumByKind={'person':1})
+        policy=dict(context=self.request,subject=dict(type='identity',id='service'),
+                    action=dict(name='read'),resource=dict(type='resource',id='file'))
+        person=dict(kind='person',id='other',state='active',at=self.t)
+        for step,rows in enumerate([[],[person]]):
+            stamp=self.t+step
+            with self.module.db() as c:
+                self.module.k.snapshot(c,'directory',rows,stamp,'directory',stamp)
+            coverage={x['id']:x for x in self.post('coverage',{})['items']}
+            self.assertEqual(coverage['directory']['status'],'current')
+            self.assertFalse(coverage['source']['partial'])
+            self.assertEqual(coverage['directory']['shortfall'],not rows)
+            result=self.post('/invoke',self.request,token=token,status=200 if rows else 403)
+            self.assertIs(result['decision'],bool(rows))
+            self.assertIs(self.post('/access/v1/evaluation',policy,'policy')['decision'],bool(rows))
+
+    def test_openapi_population_outputs(self):
+        paths=json.loads((Path(__file__).resolve().parents[1]/'docs/openapi.json').read_text())['paths']
+        def check(obj,schema):
+            self.assertIs(type(obj),dict(object=dict,array=list,integer=int,boolean=bool)[schema['type']])
+            if type(obj) is list:
+                for row in obj:check(row,schema['items'])
+            if type(obj) is dict:
+                self.assertTrue(set(schema.get('required',[]))<=set(obj))
+                if schema.get('additionalProperties') is False:
+                    self.assertTrue(set(obj)<=set(schema['properties']))
+                for key,sub in schema.get('properties',{}).items():
+                    if key in obj:check(obj[key],sub)
+        self.ingest()
+        for op in ('summary','coverage'):
+            schema=paths['/api/v1/'+op]['post']['responses']['200']['content']['application/json']['schema']
+            result=self.post(op,{})
+            check(result,schema)
+            if op=='summary':self.assertIs(type(result['source_shortfalls']),int)
+            else:
+                self.assertTrue(result['items'])
+                for row in result['items']:self.assertIs(type(row['shortfall']),bool)
 
 if __name__=='__main__':unittest.main()
