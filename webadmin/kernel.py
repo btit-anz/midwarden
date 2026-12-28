@@ -113,10 +113,37 @@ def event(c,actor,profile,d):
     journal(c,actor,'event',ref,dict(at=at,hash=h,updated=updated))
     return dict(updated=updated,duplicate=False)
 
+def _trusted_minimum_by_kind(settings):
+    """Optional trusted per-source population floors.
+
+    Configuration shape:
+      minimumByKind: {kind: integer floor}
+
+    Rules:
+      - absent: default-compatible, no effect
+      - keys must be declared kinds known to the configured source population
+      - values must be integers in 0..25000
+      - reject malformed, boolean, negative or out-of-range settings
+      - a floor is advisory only: it can only mark coverage partial and must not
+        clear or overwrite existing partial or stale state
+    """
+    raw=settings.get('minimumByKind')
+    if raw is None:
+        return {}
+    require(type(raw) is dict)
+    floors={}
+    for kind, minimum in raw.items():
+        require(type(kind) is str and kind in TYPES)
+        require(type(minimum) is int and not isinstance(minimum, bool) and 0 <= minimum <= 25000)
+        floors[kind]=minimum
+    return floors
+
+
 def facts(c,settings,evaluate):
     now=clock()
     items=[]
     coverage=[]
+    floors=_trusted_minimum_by_kind(settings)
     profiles={'host':dict(ttl=600,kinds=['asset'],partial=True),**settings.get('sources',{})}
     if 'scim' in settings:profiles['scim']=dict(ttl=settings['scim'].get('ttl',900),kinds=['person','link'],partial=True)
     for name,p in profiles.items():
@@ -124,11 +151,18 @@ def facts(c,settings,evaluate):
         rows=loads(row['body']) if row else []
         if row:require(row['fingerprint']==digest(rows))
         status='unconnected' if not row else 'current' if now-row['asof']<=p['ttl'] else 'stale'
-        coverage.append(dict(id=name,kinds=p['kinds'],stages=p.get('stages',[]),at=row['asof'] if row else 0,
-            received=row['received'] if row else 0,status=status,partial=p.get('partial',True),count=len(rows),
-            records=len(rows),gate=p.get('gate',False),limitNote=p.get('limitNote','This source covers only the configured population.'),conflict=False,scope=p.get('scope',name)))
+        counts={kind:0 for kind in p['kinds']}
         for f in rows:
             require(f['kind'] in p['kinds'])
+            counts[f['kind']]+=1
+        partial=bool(p.get('partial',True)) or any(counts.get(kind,0) < minimum for kind, minimum in floors.items() if kind in counts)
+        limit_note=p.get('limitNote','This source covers only the configured population.')
+        if rows and any(counts.get(kind,0) < minimum for kind, minimum in floors.items() if kind in counts):
+            limit_note='This source is incomplete for configured population floors.'
+        coverage.append(dict(id=name,kinds=p['kinds'],stages=p.get('stages',[]),at=row['asof'] if row else 0,
+            received=row['received'] if row else 0,status=status,partial=partial,count=len(rows),
+            records=len(rows),gate=p.get('gate',False),limitNote=limit_note,conflict=False,scope=p.get('scope',name)))
+        for f in rows:
             items.append(dict(f,_source=name,_seq=row['rowid'],_stale=status!='current'))
     return Evidence(items,coverage,now,{**POLICY,**settings.get('policy',{})},evaluate=evaluate)
 
