@@ -17,8 +17,9 @@ from contract import ident
 PLACEHOLDERS = frozenset(('', 'missing', 'none', 'unknown', 'n/a', 'null',
                           'unassigned', 'unset', 'not set', 'na', 'nil', '-'))
 LABEL = re.compile(r"[\w .,&()'’/+-]{1,76}")
-TOKEN = re.compile(r"(?i)^(?:eyj|bearer|gh[pousr]_|github_pat_|sk-|xox[a-z]-|"
-                   r"akia|asia|token[:_-]|secret[:_-]|[a-z0-9_-]{32,}$)")
+TOKEN = re.compile(r"(?i)^(?:eyj|gh[pousr]_|github_pat_|sk-|xox[a-z]-|"
+                   r"(?:akia|asia)[a-z0-9]{16}$|(?:token|secret|bearer)[:_-][a-z0-9_+-]{16,}$|"
+                   r"[a-z0-9]{32,}$)")
 
 
 class InventoryError(ValueError):

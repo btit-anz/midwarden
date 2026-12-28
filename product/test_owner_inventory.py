@@ -64,3 +64,32 @@ class InventoryTests(unittest.TestCase):
                     dict(ROW, state=None), dict(ROW, state=['active'])]:
             report = owner_field_report([row], **OK)
             self.assertEqual((report['unknown_state'], report['status']), (1, 'incomplete'))
+
+    def test_realistic_metadata_keys(self):
+        uuid = 'c90dd352-7adb-4050-a24c-c960f62ac788'
+        for key in [uuid, 'analytics-workload-service-in-northern-region-01',
+                    'asia-pacific-ops', 'token-service', 'secret-manager',
+                    'bearer-service', 'akia-ops']:
+            report = owner_field_report([dict(ROW, id=key, owner=uuid),
+                                         dict(ROW, id='b', owner=key)], **OK)
+            self.assertEqual((report['status'], report['count'], report['rejected']),
+                             ('complete', 0, 0))
+            self.assertEqual(owner_field_report([dict(ROW, id=key)], **OK)['missing'], [key])
+
+    def test_credential_shapes(self):
+        fixtures = [prefix + 'example' for prefix in
+                    ('eyJ', 'ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_', 'github_pat_',
+                     'sk-', 'xoxb-', 'xoxp-', 'xoxa-', 'xoxr-', 'xoxs-')]
+        fixtures += [prefix + 'X' * 16 for prefix in
+                     ('AKIA', 'ASIA', 'token:', 'token_', 'token-',
+                      'secret:', 'secret_', 'secret-', 'bearer:')]
+        fixtures += ['Z' * 32]
+        for sample in fixtures:
+            for value in [sample, sample.swapcase()]:
+                with self.assertRaisesRegex(InventoryError, '^invalid inventory$'):
+                    encode_report([dict(ROW, id=value)], **OK)
+                records = [dict(ROW, owner=value)]
+                report = owner_field_report(records, **OK)
+                self.assertEqual((report['status'], report['rejected'], report['count']),
+                                 ('incomplete', 1, 1))
+                self.assertNotIn(value, encode_report(records, **OK))
