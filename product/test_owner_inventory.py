@@ -1,30 +1,67 @@
 # SPDX-License-Identifier: Apache-2.0
 import unittest
+from owner_inventory import InventoryError, encode_report, owner_field_report
 
-import owner_inventory
+OK = dict(scope_complete=True, source_fresh=True)
+ROW = dict(id='workload-a', state='active')
 
 
-class TestMissingAccountableOwners(unittest.TestCase):
-    def test_filters_active_records_without_owner(self):
-        records = [
-            {'id': 'workload-b', 'state': 'active', 'title': 'B', 'owner': 'team-b'},
-            {'id': 'workload-a', 'state': 'active', 'title': 'A'},
-            {'id': 'workload-c', 'state': 'disabled', 'title': 'C'},
-            {'id': 'workload-d', 'state': 'active', 'title': 'D', 'owner': ''},
-        ]
-        report = owner_inventory.report_missing_accountable_owners(records)
-        self.assertEqual(report['count'], 2)
-        self.assertEqual([item['id'] for item in report['items']], ['workload-a', 'workload-d'])
-        self.assertEqual(report['items'][0]['title'], 'A')
+class InventoryTests(unittest.TestCase):
+    def test_wire(self):
+        self.assertEqual(encode_report([dict(ROW, title='Never export', other='private'),
+                                        dict(ROW, id='b', owner='team'),
+                                        dict(ROW, id='c', state='disabled')], **OK),
+                         '{"conflicts":[],"count":1,"format":"owner-field-presence-v1",'
+                         '"missing":["workload-a"],"rejected":0,"stale":0,'
+                         '"status":"complete","unknown_state":0}')
 
-    def test_keeps_valid_owner_records_out(self):
-        records = [
-            {'id': 'workload-z', 'state': 'active', 'title': 'Z', 'owner': 'owner-z'},
-            {'id': 'workload-a', 'state': 'active', 'title': 'A', 'owner': 'owner-a'},
-        ]
-        self.assertEqual(owner_inventory.missing_accountable_owners(records), [])
-        self.assertEqual(owner_inventory.encode_report(records), '{"count":0,"format":"offline-inventory-v1","items":[],"status":"complete"}')
+    def test_placeholders(self):
+        for value in [None, '', ' ', 'missing', 'none', 'unknown', 'n/a', 'null',
+                      'unassigned', 'unset', 'not set', 'na', 'nil', '-']:
+            for variant in ([value, ' '+value.upper()+' '] if value is not None else [None]):
+                self.assertEqual(owner_field_report([dict(ROW, owner=variant)], **OK)['count'], 1)
 
-    def test_whitespace_owner(self):
-        self.assertEqual(owner_inventory.report_missing_accountable_owners(
-            [{'id': 'service', 'state': 'active', 'owner': '  '}])['count'], 1)
+    def test_bad_values_redacted(self):
+        for value in [{'private': 1}, ['private'], 12, False, 'sk-private',
+                      'ghp_private', 'private\n', 'github_pat_private', 'p'*129]:
+            records = [dict(ROW, owner=value)]
+            report = owner_field_report(records, **OK)
+            self.assertEqual((report['rejected'], report['status'], report['count']),
+                             (1, 'incomplete', 1))
+            self.assertNotIn('private', encode_report(records, **OK))
+        for title in ['x'*77, 'private\n', None, ['private']]:
+            self.assertEqual(owner_field_report([dict(ROW, title=title)], **OK)['rejected'], 1)
+
+    def test_bad_inventory(self):
+        for records in [None, {}, [None], [{}], [dict(id=None)], [ROW, dict(id=1)],
+                        [dict(id='sk-private')], [dict(id='ghp_private')],
+                        [dict(id='bad\n')], [dict(id='x'*129)]]:
+            with self.assertRaisesRegex(InventoryError, '^invalid inventory$'):
+                encode_report(records, **OK)
+
+    def test_conflicts(self):
+        for value in ['team', 'other', None]:
+            pair = [dict(ROW, owner='team'), dict(ROW, owner=value)]
+            self.assertEqual(encode_report(pair, **OK), encode_report(pair[::-1], **OK))
+            report = owner_field_report(pair, **OK)
+            self.assertEqual(report['conflicts'], ['workload-a'])
+            self.assertEqual((report['count'], report['status']), (0, 'incomplete'))
+
+    def test_coverage(self):
+        for flags in [{}, dict(source_fresh=True), dict(scope_complete=True)]:
+            self.assertEqual(owner_field_report([], **flags)['status'], 'incomplete')
+        self.assertEqual(owner_field_report([], **OK)['status'], 'complete')
+        for value in [None, 1, 'true']:
+            with self.assertRaises(InventoryError):
+                owner_field_report([], source_fresh=value)
+        self.assertEqual(owner_field_report([ROW])['stale'], 1)
+        for value in [True, None, 0]:
+            report = owner_field_report([dict(ROW, stale=value)], **OK)
+            self.assertEqual((report['stale'], report['status']), (1, 'incomplete'))
+
+    def test_unknown_state(self):
+        for row in [dict(id='a'), dict(ROW, state='unknown'), dict(ROW, state='Active'),
+                    dict(ROW, state=None), dict(ROW, state=['active'])]:
+            report = owner_field_report([row], **OK)
+            self.assertEqual((report['unknown_state'], report['status']), (1, 'incomplete'))
+
