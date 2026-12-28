@@ -39,7 +39,7 @@ py="$stage/venv/bin/python"
 "$py" -m pip install --disable-pip-version-check -q --require-hashes --only-binary=:all: -r "$stage/requirements.txt"
 "$py" -m pip check
 (cd "$stage/evidence-v4"; mkdir -p .bin; ln -s ../../midwarden .bin/mw-native; "$py" -B -m unittest test_policy test_interop)
-(cd "$stage/webadmin"; "$py" -B -m unittest test_admin test_governance) >"$stage/verification.log" 2>&1 || { tail -24 "$stage/verification.log"; die 'Acceptance failed'; }
+(cd "$stage/webadmin"; "$py" -B -m unittest -v test_admin test_governance test_source_floor) >"$stage/verification.log" 2>&1 || { tail -24 "$stage/verification.log"; die 'Acceptance failed'; }
 (cd "$stage/product" && PYTHONPATH="$stage/evidence-v4" "$py" -B -m unittest test_owner_inventory) || die "Owner inventory acceptance failed"
 if [[ "$mode" == check ]]; then echo "Validated $stage"; exit 0; fi
 if [[ "$mode" == auto ]]; then

@@ -84,6 +84,8 @@ class SourceFloorFactsTests(unittest.TestCase):
         self.assertEqual(source['status'], 'current')
 
     def test_malformed_rejected(self):
+        with self.assertRaises(ValueError):
+            self.facts(dict(self.base_settings, scim={'minimumByKind': {'person': 1}}))
         bad = [
             None, [], False, {'grant': 1}, {'asset': 25000, 'link': 1},
             {'asset': -1},

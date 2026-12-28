@@ -130,6 +130,7 @@ def facts(c,settings,evaluate):
     items=[]
     coverage=[]
     require('minimumByKind' not in settings)
+    require('minimumByKind' not in settings.get('scim',{}))
     profiles={'host':dict(ttl=600,kinds=['asset'],partial=True),**settings.get('sources',{})}
     if 'scim' in settings:profiles['scim']=dict(ttl=settings['scim'].get('ttl',900),kinds=['person','link'],partial=True)
     for name,p in profiles.items():

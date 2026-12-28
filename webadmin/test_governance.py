@@ -122,4 +122,47 @@ class TestGovernance(unittest.TestCase):
         with self.module.db() as db:db.execute("UPDATE history SET action='altered' WHERE seq=2")
         self.post('integrity',{},status=400)
 
+    def test_floor_startup(self):
+        file=self.module.STATE/'governance.json'
+        original=file.read_text()
+        for bad in (True,-1,25001):
+            cfg=json.loads(original)
+            cfg['sources']['source']['minimumByKind']={'asset':bad}
+            file.write_text(json.dumps(cfg))
+            with self.assertRaises(ValueError): importlib.reload(self.module)
+        for field in ['root','scim','unknown']:
+            cfg=json.loads(original)
+            if field=='root':cfg['minimumByKind']={'asset':1}
+            if field=='scim':cfg['scim']={'minimumByKind':{'person':1}}
+            if field=='unknown':cfg['sources']['source']['minimumByKind']={'person':1}
+            file.write_text(json.dumps(cfg))
+            with self.assertRaises(ValueError): importlib.reload(self.module)
+        cfg=json.loads(original)
+        cfg['sources']['source']['minimumByKind']={'asset':1}
+        file.write_text(json.dumps(cfg))
+        app=importlib.reload(self.module).app
+        self.assertEqual(app.test_client().get('/readyz',base_url='http://127.0.0.1:8787').status_code,200)
+
+    def test_floor_enforcement(self):
+        from datetime import datetime,timezone
+        profile=self.module.settings['sources']['source']
+        profile['minimumByKind']={'asset':1}
+        token=self.issue()
+        policy=dict(context=self.request,subject=dict(type='identity',id='service'),
+                    action=dict(name='read'),resource=dict(type='resource',id='file'))
+        def check(allowed):
+            result=self.post('/invoke',self.request,token=token,status=200 if allowed else 403)
+            self.assertIs(result['decision'],allowed)
+            self.assertIs(self.post('/access/v1/evaluation',policy,'policy')['decision'],allowed)
+        check(True)
+        profile['minimumByKind']['asset']=2
+        check(False)
+        d=dict(specversion='1.0',id='restored',source='urn:mw:local',type='ai.midwarden.inventory.v1',
+               datacontenttype='application/json',time=datetime.fromtimestamp(self.t+1,timezone.utc).isoformat(),
+               data=dict(scope='workloads',observed=self.t+1,complete=True,
+                   facts=[dict(id=i,kind='asset',state='active',type='service',mode='managed',at=self.t)
+                          for i in ('service','second')]))
+        self.assertTrue(self.post('/events',d,'source')['updated'])
+        check(True)
+
 if __name__=='__main__':unittest.main()
