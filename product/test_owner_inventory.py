@@ -70,7 +70,7 @@ class InventoryTests(unittest.TestCase):
         for key in [uuid, 'analytics-workload-service-in-northern-region-01',
                     'asia-pacific-ops', 'token-service', 'secret-manager',
                     'bearer-service', 'akia-ops', 'token-exchange-service-prod',
-                    'secret-rotation-controller', 'task-runner', 'risk-assessment',
+                    'secret-rotation-controller', 'task-runner', 'risk-assessment', 'glplatform', 'glpatrol-service',
                     'platform/region-north/analytics-workload-service-01']:
             report = owner_field_report([dict(ROW, id=key, owner=uuid),
                                          dict(ROW, id='b', owner=key)], **OK)
@@ -132,7 +132,7 @@ class InventoryTests(unittest.TestCase):
     def test_nested_labels(self):
         from itertools import product
         for label, sep, prefix, suffix, payload in product(
-                ('token', 'secret', 'bearer'), (':', '_', '-'),
+                ('token', 'secret', 'bearer'), (':', '_', '-', '.', '/', '+', '@'),
                 ('', 'svc:', 'svc/', 'svc.', 'svc+', 'svc@', 'svc-', 'svc_'),
                 ('', '@site', '/site', ':site', '.site', '+site'),
                 ('X' * 16, 'Ab3dEf6h-Jk9mNp2r', 'Ab3dEf6h_Jk9mNp2r')):
@@ -151,12 +151,16 @@ class InventoryTests(unittest.TestCase):
     def test_chained_labels(self):
         from itertools import product
         labels = ('token', 'secret', 'bearer')
-        seps = (':', '_', '-')
-        cases = ['token-a-b/secret-ab3def6h-jk9mnp2r', 'token-a-b/Ab3dEf6hJk9mNp2r']
+        seps = (':', '_', '-', '.', '/', '+', '@')
+        cases = ['token/service', 'token-a-b/secret-ab3def6h-jk9mnp2r', 'token-a-b/Ab3dEf6hJk9mNp2r']
         for first, second, outer, inner, joiner, value in product(
                 labels, labels, seps, seps, ('', 'a-b/'),
                 ('x'*16, 'X'*16, 'Ab3dEf6hJk9mNp2r', 'ab3def6h-jk9mnp2r')):
-            cases.append(first + outer + joiner + second + inner + value)
+            nested = first + outer + joiner + second + inner + value
+            cases.extend([nested, 'svc:' + nested.swapcase() + '@site'])
+        for delim in ('', ':', '_', '-', '.', '/', '+', '@'):
+            cases.extend([delim.join(['svc', prefix + 'X'*20]) if delim else prefix + 'X'*20
+                          for prefix in ('glpat-', 'GLPAT-')])
         for value in cases:
             row = dict(ROW, id=value)
             for rows in ([row], [row, row]):

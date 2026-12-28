@@ -9,7 +9,15 @@ source freshness. Counts are record counts except conflicts (distinct IDs)
 and count (unique active IDs with absent or unusable owner fields).
 No raw identifiers, owner values or display labels are exported. Use
 inventory_ref on local identifiers for reconciliation. References are stable
-and linkable; this is redaction, not anonymisation. Keep reports internal.
+and linkable. Keep reports internal. Never submit credentials. The metadata
+filter is a heuristic, not a secret scanner. Its reserved shapes are token,
+secret and bearer labels, AKIA/ASIA access-key IDs, GitHub gh[pousr]_ and
+github_pat_, GitLab glpat-, sk-, xox-letter-, eyJ and opaque strings. Other
+formats may pass and benign IDs can be refused. Complete refers only to
+attested scope, freshness and local validation. It never guarantees absence
+of credentials, owner validity, or authority. A reserved label followed by
+any identifier delimiter is rejected except for terminal hyphen-separated
+service words (lowercase letters, 1 to 12 per word). token/service is invalid.
 """
 from collections import Counter
 import json
@@ -23,12 +31,12 @@ PLACEHOLDERS = frozenset(('', 'missing', 'none', 'unknown', 'n/a', 'null',
 LABEL = re.compile(r"[\w .,&()'’/+-]{1,76}")
 # Reserved label namespaces. Only terminal lower-case service slugs made
 # of short words are valid under these labels. Never exempt a path suffix.
-LABELLED = re.compile(r'(?i)(?:^|[:@./+_-])(?:token|secret|bearer)(?=[:_-])')
+LABELLED = re.compile(r'(?i)(?:^|[:@./+_-])(?:token|secret|bearer)(?=[:@./+_-])')
 SERVICE = re.compile(r'(?:-[a-z]{1,12})+')
 FIXED = re.compile(r'(?i)(?:^|[:@./+_-])(?:'
                    r'(?:akia|asia)[a-z0-9]{16}(?=$|[:@./+_-])|'
-                   r'gh[pousr]_|github_pat_|sk-|xox[a-z]-|eyj)')
-TOKEN = re.compile(r"(?i)^(?:eyj|gh[pousr]_|github_pat_|sk-|xox[a-z]-|"
+                   r'gh[pousr]_|github_pat_|glpat-|sk-|xox[a-z]-|eyj)')
+TOKEN = re.compile(r"(?i)^(?:eyj|gh[pousr]_|github_pat_|glpat-|sk-|xox[a-z]-|"
                    r"(?:akia|asia)[a-z0-9]{16}$|(?:token|secret|bearer)[:_-][a-z0-9+]{16,}$|"
                    r"[a-z0-9]{32,}$)")
 
