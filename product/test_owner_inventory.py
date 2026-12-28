@@ -147,3 +147,23 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual((result['rejected'], result['count'], result['status']),
                                  (1, 1, 'incomplete'))
                 self.assertNotIn(value, encode_report(records, **OK))
+
+    def test_chained_labels(self):
+        from itertools import product
+        labels = ('token', 'secret', 'bearer')
+        seps = (':', '_', '-')
+        cases = ['token-a-b/secret-ab3def6h-jk9mnp2r', 'token-a-b/Ab3dEf6hJk9mNp2r']
+        for first, second, outer, inner, joiner, value in product(
+                labels, labels, seps, seps, ('', 'a-b/'),
+                ('x'*16, 'X'*16, 'Ab3dEf6hJk9mNp2r', 'ab3def6h-jk9mnp2r')):
+            cases.append(first + outer + joiner + second + inner + value)
+        for value in cases:
+            row = dict(ROW, id=value)
+            for rows in ([row], [row, row]):
+                with self.assertRaisesRegex(InventoryError, '^invalid inventory$'):
+                    encode_report(rows, **OK)
+            rows = [dict(ROW, owner=value)]
+            report = owner_field_report(rows, **OK)
+            self.assertEqual((report['rejected'], report['count'], report['status']),
+                             (1, 1, 'incomplete'))
+            self.assertNotIn(value, encode_report(rows, **OK))

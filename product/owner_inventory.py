@@ -21,9 +21,10 @@ from contract import ident
 PLACEHOLDERS = frozenset(('', 'missing', 'none', 'unknown', 'n/a', 'null',
                           'unassigned', 'unset', 'not set', 'na', 'nil', '-'))
 LABEL = re.compile(r"[\w .,&()'’/+-]{1,76}")
-# Credential labels are reserved except for lower-case descriptive names.
-LABELLED = re.compile(r'(?i)(?:^|[:@./+_-])(?:token|secret|bearer)([:_-])'
-                      r'([a-z0-9+/_-]+)')
+# Reserved label namespaces. Only terminal lower-case service slugs made
+# of short words are valid under these labels. Never exempt a path suffix.
+LABELLED = re.compile(r'(?i)(?:^|[:@./+_-])(?:token|secret|bearer)(?=[:_-])')
+SERVICE = re.compile(r'(?:-[a-z]{1,12})+')
 FIXED = re.compile(r'(?i)(?:^|[:@./+_-])(?:'
                    r'(?:akia|asia)[a-z0-9]{16}(?=$|[:@./+_-])|'
                    r'gh[pousr]_|github_pat_|sk-|xox[a-z]-|eyj)')
@@ -44,11 +45,8 @@ def _valid(value):
     if FIXED.search(value):
         return False
     for match in LABELLED.finditer(value):
-        sep, tail = match.groups()
-        label_value = tail.split('/')[0]
-        descriptive = (sep == '-' and
-                       re.fullmatch(r'[a-z]+(?:-[a-z]+)+', label_value))
-        if len(tail) >= 16 and not descriptive:
+        # The match excludes the separator so a nested label is visited too.
+        if not SERVICE.fullmatch(value[match.end():]):
             return False
     # Reject credential-shaped metadata, independently of output redaction.
     if re.fullmatch(r'(?i)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}', value):
