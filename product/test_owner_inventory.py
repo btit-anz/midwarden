@@ -70,7 +70,7 @@ class InventoryTests(unittest.TestCase):
         for key in [uuid, 'analytics-workload-service-in-northern-region-01',
                     'asia-pacific-ops', 'token-service', 'secret-manager',
                     'bearer-service', 'akia-ops', 'token-exchange-service-prod',
-                    'secret-rotation-controller',
+                    'secret-rotation-controller', 'task-runner', 'risk-assessment',
                     'platform/region-north/analytics-workload-service-01']:
             report = owner_field_report([dict(ROW, id=key, owner=uuid),
                                          dict(ROW, id='b', owner=key)], **OK)
@@ -85,6 +85,8 @@ class InventoryTests(unittest.TestCase):
         fixtures += [prefix + 'X' * 16 for prefix in
                      ('AKIA', 'ASIA', 'token:', 'token_', 'token-',
                       'secret:', 'secret_', 'secret-', 'bearer:')]
+        fixtures += [p + label + 'Z' * 16 for p in ('svc-', 'svc_')
+                     for label in ('AKIA', 'ASIA')]
         fixtures += ['Z' * 32, 'AbCdEfGhIjKlMnOpQrStUvWxYz-0123456789_abcdefGHIJKLMNop']
         for sample in fixtures:
             for value in [sample, sample.swapcase()]:
@@ -129,11 +131,12 @@ class InventoryTests(unittest.TestCase):
 
     def test_nested_labels(self):
         from itertools import product
-        for label, sep, prefix, suffix in product(
+        for label, sep, prefix, suffix, payload in product(
                 ('token', 'secret', 'bearer'), (':', '_', '-'),
-                ('', 'svc:', 'svc/', 'svc.', 'svc+', 'svc@'),
-                ('', '@site', '/site', ':site', '.site', '+site')):
-            text = prefix + label + sep + 'X' * 16 + suffix
+                ('', 'svc:', 'svc/', 'svc.', 'svc+', 'svc@', 'svc-', 'svc_'),
+                ('', '@site', '/site', ':site', '.site', '+site'),
+                ('X' * 16, 'Ab3dEf6h-Jk9mNp2r', 'Ab3dEf6h_Jk9mNp2r')):
+            text = prefix + label + sep + payload + suffix
             for value in (text, text.swapcase()):
                 record = dict(ROW, id=value)
                 for records in ([record], [record, record]):
