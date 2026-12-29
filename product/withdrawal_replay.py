@@ -14,13 +14,20 @@ from owner_inventory import _valid, PLACEHOLDERS
 
 
 def _label(x):
-    if type(x) is not str or len(x)>128 or x.casefold() in PLACEHOLDERS or not _valid(x) or x.lower().startswith(('akia','asia')):
+    if type(x) is not str or len(x)>128 or x.casefold() in PLACEHOLDERS or not _valid(x) or x.lower() in ('akia','asia'):
         raise ValueError('invalid evidence identifier')
     return x
 
 
-def replay_withdrawal_evidence(events, *, route='primary', credential='old'):
-    """Collect evidence only. Full confirmation belongs to Evidence.recovery."""
+def replay_withdrawal_evidence(events, *, evaluation_time, route='primary', credential='old'):
+    """Internal evidence only. Full confirmation belongs to Evidence.recovery.
+
+    Use a trusted evaluation_time (UTC epoch seconds), independent of events.
+    Reports retain identifiers and must not be exported. Credential must be an
+    opaque reference, never a secret. replay_id is linkable, not anonymising.
+    """
+    if type(evaluation_time) is not int or not 0 < evaluation_time < 4102444800:
+        raise ValueError('invalid evaluation time')
     key = (_label(route), _label(credential))
     if type(events) is not list or len(events)>1024:
         raise ValueError('invalid event count')
@@ -31,7 +38,7 @@ def replay_withdrawal_evidence(events, *, route='primary', credential='old'):
             raise ValueError('unexpected field')
         for k in ('route','credential'):
             _label(row.get(k))
-        if type(row.get('at')) is not int or not 0 <= row['at'] < 4102444800:
+        if type(row.get('at')) is not int or not 0 < row['at'] < 4102444800 or row['at'] > evaluation_time + 5:
             raise ValueError('invalid time')
         for k, allowed in [('stage',('gateway','target')), ('outcome',('denied','success'))]:
             if type(row.get(k)) is not str or row[k] not in allowed:
@@ -39,6 +46,8 @@ def replay_withdrawal_evidence(events, *, route='primary', credential='old'):
         reason = row.get('reason','')
         if type(reason) is not str or reason.lower() not in ('','outage','timeout','unavailable','withdrawn'):
             raise ValueError('invalid reason')
+        if reason and row['outcome']=='success':
+            raise ValueError('contradictory reason')
         row['reason'] = reason.lower()
         if not reason:
             row.pop('reason')
