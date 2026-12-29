@@ -69,7 +69,35 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "required": [
+                    "targetEvidence"
+                  ],
+                  "properties": {
+                    "targetEvidence": {
+                      "type": "object",
+                      "description": "Raw configured row counts. Duplicate rows count separately. Unverified is not proof of enforcement.",
+                      "additionalProperties": false,
+                      "required": [
+                        "unverified",
+                        "unknown",
+                        "invalid_batch"
+                      ],
+                      "properties": {
+                        "unverified": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "unknown": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "invalid_batch": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }

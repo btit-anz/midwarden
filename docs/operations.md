@@ -80,3 +80,21 @@ Revoke the grant to invalidate its gateway key immediately. Inspect jobs and tar
 By default, confirm checks local closure only. To disable a dedicated account, first allow that exact asset ID in scim.disableAccounts, set scim.allowDisable to true and set the route’s disableAccount to the same ID before granting access. This requires a group, enforcement mode, an enabled route, an ETag for changes and no other active grant for the same asset. Confirmation issues a conditional PATCH if needed and reads back the account. Test the old credential at the target and verify that an independent control still works. Investigate remaining sessions, alternate accounts and saved copies. Retire the grant after review.
 
 The API returns 400 for invalid or stale records, 401 or 403 for missing access or blocked calls, and 503 for dependency failures. A lost response may mean the target acted. Consult the task record before deciding what to do next.
+
+## Target evidence in the operational report
+
+Add this optional field to governance.json and restart the service. Use opaque
+identifiers only. Never supply credentials, secrets or personal information.
+Each receipt must repeat the operation, revision, source and route exactly
+and include a durableReceipt reference.
+
+```json
+{"targetEvidence":[{"operation":"read","revision":"rev1","source":"source1","route":"primary","receipt":{"operation":"read","revision":"rev1","source":"source1","route":"primary","durableReceipt":"opaque-ref"}}]}
+```
+
+The report returns raw row counts, not distinct receipts. Each duplicate or
+reused reference counts separately. A match is unverified. Verify provenance
+independently before relying on it. Missing, invalid and mismatched references
+count as unknown. Absent and empty lists intentionally mean zero configured
+rows. Null, non-list inputs and lists over 1000 rows set invalid_batch to true
+and both counts to zero. None of these counts establishes enforcement.

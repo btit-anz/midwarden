@@ -270,6 +270,9 @@ class TestGovernance(unittest.TestCase):
         self.ingest()
         def response_schema(op):
             return paths['/api/v1/'+op]['post']['responses']['200']['content']['application/json']['schema']
+        for rows in [[],None,[{}]]:
+            self.module.settings['targetEvidence']=rows
+            check(self.post('report',{}),response_schema('report'))
         summary=response_schema('summary')
         coverage=response_schema('coverage')
         row=coverage['properties']['items']['items']
@@ -288,5 +291,20 @@ class TestGovernance(unittest.TestCase):
             item=next(v for v in report['items'] if v['id']=='source')
             self.assertIs(item['shortfall'],floor==2)
             self.assertIs(item['partial'],floor==2)
+
+    def test_receipt_access(self):
+        text=(Path(__file__).resolve().parents[1]/'docs/operations.md').read_text()
+        example=json.loads(text.split('## Target evidence in the operational report')[1].split('```json')[1].split('```')[0])
+        config=Path(os.environ['MW_STATE'])/'governance.json'
+        config.write_text(json.dumps(dict(json.loads(config.read_text()),**example)))
+        self.module=importlib.reload(self.module)
+        self.client=self.module.app.test_client()
+        for role in ['admin','reader','owner','reviewer']:
+            report=self.post('report',{},role)
+            self.assertEqual(report['targetEvidence'],dict(unverified=1,unknown=0,invalid_batch=False))
+            self.assertNotIn('opaque-ref',json.dumps(report))
+        for role in ['source','policy']:
+            self.post('report',{},role,403)
+        self.post('report',{},token='denied',status=401)
 
 if __name__=='__main__':unittest.main()

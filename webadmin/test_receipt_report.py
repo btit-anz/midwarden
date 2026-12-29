@@ -24,3 +24,16 @@ class ReceiptReport(unittest.TestCase):
         for bad in [None,{},[{}]*1001]:
             self.assertTrue(kernel.receipt_counts(bad)['invalid_batch'])
         self.assertEqual(kernel.receipt_counts([]),dict(unverified=0,unknown=0,invalid_batch=False))
+
+    def test_metadata(self):
+        fields=dict(operation='read',revision='rev1',source='source1',route='primary')
+        receipt=dict(fields,durableReceipt='opaque-ref')
+        row=dict(fields,receipt=receipt)
+        other=dict(row,operation='list',receipt=dict(receipt,operation='list'))
+        self.assertEqual(kernel.receipt_counts([row,row,other])['unverified'],3)
+        self.assertEqual(kernel.receipt_counts([row]*1000)['unverified'],1000)
+        self.assertEqual(kernel.receipt_counts([row]*1001),dict(unverified=0,unknown=0,invalid_batch=True))
+        for bad in ['unknown','x'*129,1,{},['x'],'eyJ']:
+            for name in fields:
+                for item in (dict(row,**{name:bad}),dict(row,receipt=dict(receipt,**{name:bad})),dict(row,receipt=dict(receipt,durableReceipt=bad))):
+                    self.assertEqual(kernel.receipt_counts([item]),dict(unverified=0,unknown=1,invalid_batch=False))
