@@ -121,23 +121,3 @@ class SourceFloorFactsTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-
-
-
-class TraverseCompatibilityTests(unittest.TestCase):
-    def test_report_accepts_single_value_traverse_results(self):
-        import sqlite3
-        from unittest.mock import patch
-        db = sqlite3.connect(':memory:')
-        self.addCleanup(db.close)
-        db.row_factory = sqlite3.Row
-        db.executescript(k.SCHEMA)
-        now = k.clock()
-        settings = dict(policy=dict(), sources=dict(source=dict(ttl=600, kinds=['asset'], scope='source', partial=False, gate=True)))
-        facts = [dict(kind='asset', id='asset-a', type='service', mode='managed', state='active', at=now)]
-        k.snapshot(db, 'source', facts, now, 'source', now)
-        engine = k.facts(db, settings, evaluate=lambda batch: ['supported'] * len(batch))
-        with patch.object(engine, 'traverse', return_value=['asset-a']):
-            report = engine.report()
-        self.assertIn('assets', report)
-        self.assertEqual(report['totals']['assets'], 1)

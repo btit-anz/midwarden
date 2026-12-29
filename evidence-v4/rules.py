@@ -64,15 +64,7 @@ class Evidence:
     def traverse(self,start,reverse=False,exclude=None,add=None):
         edges=[e for group in self.edges.values() for e in group if e['id']!=exclude]
         if add:edges.append(add)
-        result=self.evaluate([(31,(start,edges,reverse))])
-        if type(result) is tuple and len(result)==2:
-            return result
-        if type(result) is list and len(result)==1:
-            item=result[0]
-            if type(item) is tuple and len(item)==2:
-                return item
-            return item,False
-        return result,False
+        return self.evaluate([(31,(start,edges,reverse))])
     def separation(self,rights,pending=()):
         pairs=self.cfg['sod']
         frames=[(9,[truth(a in rights),truth(b in rights),truth(a in pending),truth(b in pending)])

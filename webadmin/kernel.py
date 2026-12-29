@@ -4,6 +4,7 @@ import hashlib, secrets, time, sys, json, subprocess, datetime, re
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'evidence-v4'))
+sys.path.insert(1,str(ROOT/'product'))
 from contract import canonical, digest, require, loads, ident, native, validate, TYPES, CONTEXT
 from rules import Evidence, truth
 import protocols
@@ -290,14 +291,31 @@ def change(c,actor,role,b,settings,evaluate):
     if credential:result['credential']=credential
     return result
 
+def receipt_counts(rows):
+    """Summarise configured opaque evidence metadata, never case references or proof of enforcement."""
+    from descriptive_module import describe_operation_target_evidence
+    if type(rows) is not list or len(rows)>1000:
+        return dict(unverified=0,unknown=0,invalid_batch=True)
+    counts=dict(unverified=0,unknown=0,invalid_batch=False)
+    for row in rows:
+        status='unknown'
+        if type(row) is dict:
+            try:
+                status=describe_operation_target_evidence(row.get('operation'),row.get('revision'),row.get('source'),row.get('route'),row.get('receipt'))['status']
+            except ValueError:
+                pass
+        counts[status]+=1
+    return counts
+
+
 def report(c,settings,evaluate):
     d=facts(c,settings,evaluate).report()
+    d['targetEvidence']=receipt_counts(settings.get('targetEvidence',[]))
     d['grants']=all_grants(c)
     d['jobs']=[dict(x) for x in c.execute('SELECT * FROM tasks ORDER BY rowid DESC LIMIT 100')]
     d['history']=[dict(x) for x in c.execute('SELECT * FROM history ORDER BY seq DESC LIMIT 100')]
     d['ssoRevocations']=c.execute('SELECT COUNT(*) FROM signals').fetchone()[0]
     pending=[dict(x) for x in c.execute("SELECT * FROM tasks WHERE phase IN ('reserved','uncertain')")]
-    matched_receipts=[]
     for job in pending:
         d['issues'].append(dict(id=job['id'],asset=job['grant_id'],at=job['stamp'],
             severity='high',rule='unconfirmed-call',reason='Check the target before retrying.'))
@@ -315,12 +333,8 @@ def report(c,settings,evaluate):
             d['issues'].append(dict(id='grant-'+grant['id'],asset=grant['spec']['asset'],at=grant['registered'],
                 severity='medium',rule='grant-'+grant['status'],reason=reason))
     assignment={r['id']:dict(r) for r in c.execute('SELECT * FROM tickets')}
-    for i in d['issues']:
-        i['case']=assignment.get(i['id'],dict(state='open',assignee='',version=0,reference=''))
-        if i['rule']=='unconfirmed-call' and i['case'].get('reference'):
-            matched_receipts.append(i['case']['reference'])
-    d['totals'].update(source_shortfalls=sum(x['shortfall'] for x in d['coverage']),issues=len(d['issues']),grants=len(d['grants']),
-                       unassigned=sum(not i['case']['assignee'] for i in d['issues']),matched_receipts=len(matched_receipts))
+    for i in d['issues']:i['case']=assignment.get(i['id'],dict(state='open',assignee='',version=0,reference=''))
+    d['totals'].update(source_shortfalls=sum(x['shortfall'] for x in d['coverage']),issues=len(d['issues']),grants=len(d['grants']),unassigned=sum(not i['case']['assignee'] for i in d['issues']))
     return d
 
 def task_context(g,b):
