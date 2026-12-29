@@ -9,49 +9,50 @@ def _clone(record):
     return dict(record)
 
 
-def _route_key(event):
-    route = event.get('route')
-    credential = event.get('credential')
-    return (route, credential)
+
+from owner_inventory import _valid, PLACEHOLDERS
 
 
-def replay_withdrawal_evidence(events):
-    """Summarize a withdrawal sequence while preserving late successes and alternates.
-
-    Input records are untrusted. Supported states:
-    - a withdrawal denial on the primary route
-    - late successes after denial are retained
-    - alternate routes are retained separately
-    - outage confirmations are never synthesized
-    """
-    if type(events) is not list:
-        raise ValueError('invalid withdrawal evidence')
-    records = [_clone(item) for item in events]
-    if not records:
-        return dict(status='unknown', primary=[], late=[], alternate=[], outage=False, confirmed=False, replay_id='0' * 64)
+def _label(x):
+    if type(x) is not str or len(x)>128 or x.casefold() in PLACEHOLDERS or not _valid(x) or x.lower().startswith(('akia','asia')):
+        raise ValueError('invalid evidence identifier')
+    return x
 
 
+def replay_withdrawal_evidence(events, *, route='primary', credential='old'):
+    """Collect evidence only. Full confirmation belongs to Evidence.recovery."""
+    key = (_label(route), _label(credential))
+    if type(events) is not list or len(events)>1024:
+        raise ValueError('invalid event count')
     unique = {}
-    for row in records:
-        if set(row) - {'stage','outcome','reason','route','credential','at'}:
+    for event in events:
+        row = _clone(event)
+        if set(row)-{'stage','outcome','reason','at','route','credential'}:
             raise ValueError('unexpected field')
-        for key in ('stage','outcome','route','credential'):
-            if type(row.get(key)) is not str or not row[key].strip():
-                raise ValueError('missing evidence')
-        if type(row.get('at')) is not int or row['at'] < 0 or type(row.get('reason','')) is not str:
-            raise ValueError('invalid timestamp or reason')
-        if row['stage'] not in ('target','gateway') or row['outcome'] not in ('success','denied'):
-            raise ValueError('invalid observation')
+        for k in ('route','credential'):
+            _label(row.get(k))
+        if type(row.get('at')) is not int or not 0 <= row['at'] < 4102444800:
+            raise ValueError('invalid time')
+        for k, allowed in [('stage',('gateway','target')), ('outcome',('denied','success'))]:
+            if type(row.get(k)) is not str or row[k] not in allowed:
+                raise ValueError('invalid event')
+        reason = row.get('reason','')
+        if type(reason) is not str or reason.lower() not in ('','outage','timeout','unavailable','withdrawn'):
+            raise ValueError('invalid reason')
+        row['reason'] = reason.lower()
+        if not reason:
+            row.pop('reason')
         unique[json.dumps(row,sort_keys=True)] = row
     rows = [unique[k] for k in sorted(unique,key=lambda k:(unique[k]['at'], k))]
-    primary = [r for r in rows if r['route']=='primary' and r['stage']=='target'
-               and r['outcome']=='denied' and r.get('reason')=='withdrawn']
-    outage = any(r.get('reason')=='outage' for r in rows)
-    alternate = [r for r in rows if r['route']!='primary']
-    late = [r for r in rows if primary and r['route']=='primary' and r['outcome']=='success'
-            and r['at'] >= primary[0]['at']]
-    conflict = any(r['outcome']=='success' and (not primary or r['at'] >= primary[0]['at']) for r in rows)
-    confirmed = bool(primary and not outage and not conflict)
-    status = 'exception' if conflict else 'supported' if confirmed else 'inconclusive'
-    return dict(status=status, primary=primary, late=late, alternate=alternate, outage=outage,
-                confirmed=confirmed, replay_id=hashlib.sha256(json.dumps(rows,sort_keys=True).encode()).hexdigest())
+    def bound(r):
+        return (r['route'],r['credential']) == key
+    primary = [r for r in rows if bound(r) and r['stage']=='target' and r['outcome']=='denied' and r.get('reason')=='withdrawn']
+    alternate = [r for r in rows if not bound(r)]
+    outage = any(r.get('reason') in ('outage','timeout','unavailable') or
+                 (r['outcome']=='denied' and not r.get('reason')) for r in rows)
+    post = [r for r in rows if primary and r['stage']=='target' and r['outcome']=='success' and r['at']>=primary[0]['at']]
+    late = [r for r in post if bound(r)]
+    status = 'exception' if post else 'inconclusive' if rows else 'unknown'
+    digest = hashlib.sha256(json.dumps([key,rows],sort_keys=True).encode()).hexdigest()
+    return dict(status=status,confirmed=False,primary=primary,alternate=alternate,late=late,
+                outage=outage,observations=rows,replay_id=digest if rows else '0'*64)

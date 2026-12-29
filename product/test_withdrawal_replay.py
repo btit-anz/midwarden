@@ -37,9 +37,33 @@ class WithdrawalReplayTests(unittest.TestCase):
         replay = replay_withdrawal_evidence
         a, b = self.primary_denial, self.late_success
         self.assertEqual(replay([a,b]), replay([b,a,b]))
-        self.assertTrue(replay([a])['confirmed'])
+        self.assertFalse(replay([a])['confirmed'])
         self.assertFalse(replay([a,self.gateway_outage])['confirmed'])
         self.assertFalse(replay([a,self.alternate_success])['confirmed'])
+
+    def test_contract(self):
+        replay = replay_withdrawal_evidence
+        a,b = self.primary_denial,self.late_success
+        alt = self.alternate_success
+        self.assertEqual(replay([a,alt,alt]),replay([a,alt]))
+        newer = dict(b,credential='new')
+        self.assertEqual(replay([a,newer])['late'],[])
+        self.assertEqual(replay([a,newer])['alternate'],[newer])
+        self.assertEqual(replay([a,dict(a,credential='new',at=11),b,dict(b,at=14)])['late'],[b,dict(b,at=14)])
+        for rows in ([a],[b],[a,dict(b,at=9)],[a,dict(b,stage='gateway')]):
+            self.assertEqual(replay(rows)['status'],'inconclusive')
+        self.assertEqual(replay([a,dict(b,at=10)])['status'],'exception')
+        for reason in ['Outage','timeout','unavailable','']:
+            self.assertTrue(replay([a,dict(self.gateway_outage,reason=reason)])['outage'])
+        replay([dict(a,at=4102444799)]*1024)
+        self.assertRaises(ValueError,replay,[a]*1025)
+        for field in ['route','credential']:
+            for bad in ['eyJ','ghp_','github_pat_','sk-','AKIA','token:bad','unknown','x'*129,'a'+chr(10)]:
+                with self.assertRaises(ValueError) as err:
+                    replay([dict(a,**{field:bad})])
+                self.assertNotIn(bad,str(err.exception))
+        for item in [None,{},dict(a,reason='odd'),dict(a,foo=True),dict(a,stage='other'),dict(a,outcome='other')]+[dict(a,at=x) for x in [-1,True,4102444800]]:
+            self.assertRaises(ValueError,replay,[item])
 
     def test_invalid_inputs_rejected(self):
         for value in [None, {}, [dict(self.primary_denial, route='')], [dict(self.primary_denial, route=None)], 'bad']:
