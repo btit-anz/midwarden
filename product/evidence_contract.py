@@ -74,3 +74,21 @@ def reject_cross_tenant(batch, *, tenant):
 def encode(batch, *, tenant):
     validated = validate_fixture(batch, tenant=tenant)
     return json.dumps(validated, sort_keys=True, separators=(',', ':'))
+
+
+def verify_receipt(record, *, expected, seen):
+    """Match one synthetic observation to an independently trusted expected record.
+
+    Fixture helper only. It does not authenticate a receipt. A single caller must
+    own and retain one plain set of consumed receipt IDs for the whole fixture
+    run. IDs are unique across that run. No concurrent or durable replay claims.
+    No state is consumed by an invalid observation.
+    """
+    _require(type(seen) is set)
+    reference = validate_record(expected)
+    observation = validate_record(record)
+    _require(observation == reference)
+    receipt = observation['receipt_id']
+    _require(receipt not in seen)
+    seen.add(receipt)
+    return observation

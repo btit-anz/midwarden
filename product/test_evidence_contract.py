@@ -4,6 +4,7 @@ import unittest
 from evidence_contract import (
     VERSION,
     validate_record,
+    verify_receipt,
     validate_batch,
     validate_fixture,
     reject_cross_tenant,
@@ -57,6 +58,39 @@ class EvidenceContractTests(unittest.TestCase):
         self.assertEqual(len(validate_batch(batch)), 128)
         with self.assertRaises(ValueError):
             validate_batch(batch + [dict(self.record, receipt_id='rcpt-129')])
+
+    def test_trusted_binding(self):
+        expected = dict(self.record)
+        for field in ('tenant', 'issuer', 'identity', 'subject', 'grant', 'route',
+                      'revision', 'operation', 'purpose', 'receipt_id'):
+            with self.subTest(field=field):
+                seen = set()
+                other = dict(self.record, **{field: 'other-ref'})
+                self.assertEqual(validate_record(other), other)
+                with self.assertRaisesRegex(ValueError, '^invalid evidence$'):
+                    verify_receipt(other, expected=expected, seen=seen)
+                self.assertEqual(seen, set())
+                self.assertEqual(verify_receipt(self.record, expected=expected, seen=seen), expected)
+                self.assertEqual(seen, {'rcpt-1'})
+        self.assertEqual(expected, self.record)
+
+    def test_replay_and_invalid_context(self):
+        expected = dict(self.record)
+        consumed = set()
+        verify_receipt(self.record, expected=expected, seen=consumed)
+        for item in (self.record, dict(self.record, tenant='tenant-b')):
+            with self.assertRaisesRegex(ValueError, '^invalid evidence$'):
+                verify_receipt(dict(item), expected=dict(item), seen=consumed)
+        self.assertEqual(consumed, {'rcpt-1'})
+        for bad in (None, ['rcpt-1'], {}, frozenset()):
+            with self.assertRaisesRegex(ValueError, '^invalid evidence$'):
+                verify_receipt(self.record, expected=expected, seen=bad)
+        for bad in (None, {}, dict(expected, grant='unknown')):
+            with self.assertRaisesRegex(ValueError, '^invalid evidence$'):
+                verify_receipt(self.record, expected=bad, seen=consumed)
+        second = dict(self.record, receipt_id='rcpt-2')
+        self.assertEqual(verify_receipt(second, expected=dict(second), seen=consumed), second)
+        self.assertEqual(consumed, {'rcpt-1', 'rcpt-2'})
 
     def test_encode(self):
         encoded = encode([self.record], tenant='tenant-a')
