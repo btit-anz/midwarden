@@ -59,7 +59,7 @@ class EvidenceContractTests(unittest.TestCase):
             validate_batch(batch + [dict(self.record, receipt_id='rcpt-129')])
 
     def test_encode(self):
-        encoded = encode([self.record])
+        encoded = encode([self.record], tenant='tenant-a')
         self.assertIn('tenant-a', encoded)
         self.assertIn('rcpt-1', encoded)
 

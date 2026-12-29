@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import unittest
+from owner_inventory import PLACEHOLDERS
 
 from evidence_contract import (
     VERSION,
@@ -53,7 +54,13 @@ class EvidenceContractTests(unittest.TestCase):
     def test_non_dict_and_wrong_scalar_types(self):
         for value in (None, 0, 1, True, [], [self.record]):
             with self.subTest(value=type(value).__name__):
-                self.assertInvalid(value)
+                with self.assertRaisesRegex(ValueError, '^invalid evidence$'):
+                    validate_record(value)
+                if value != [self.record]:
+                    self.assertInvalid(value)
+                for key in self.record:
+                    self.assertInvalid(dict(self.record, **{key:value}))
+        self.assertEqual(validate_batch([self.record]), [self.record])
 
     def test_empty_batch_and_empty_strings(self):
         self.assertInvalid([])
@@ -68,9 +75,11 @@ class EvidenceContractTests(unittest.TestCase):
 
     def test_credential_shapes_and_placeholders(self):
         shapes = (
-            'eyJabc', 'ghp_abc', 'github_pat_abc', 'sk-abc', 'AKIA1234567890123456', 'token:abc',
-            'unknown', 'none', 'null', 'n/a', 'missing', '-',
+            'eyJabc', 'ghp_abc', 'github_pat_abc', 'sk-abc', 'AKIA' + '1' * 16, 'token:abc',
+            'a..b', 'abc def', 'Аbc', 'sha256:bad', *PLACEHOLDERS,
         )
+        for value in shapes:
+            self.assertInvalid([dict(self.record, tenant=value)], tenant=value)
         for field in ('tenant', 'issuer', 'subject', 'identity', 'grant', 'route', 'operation', 'revision', 'receipt_id', 'purpose'):
             for value in shapes:
                 with self.subTest(field=field, value=value):
@@ -112,8 +121,25 @@ class EvidenceContractTests(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             encode([self.record, dict(self.record, receipt_id='rcpt-2', tenant='tenant-b')], tenant='tenant-a')
         self.assertEqual(str(ctx.exception), 'invalid evidence')
-        with self.assertRaises(ValueError):
+        with self.assertRaises(TypeError):
             encode([self.record])
+        self.assertInvalid([self.record],tenant='wrong')
+        with self.assertRaisesRegex(ValueError,'^invalid evidence$'):
+            encode([self.record],tenant='wrong')
+
+    def test_positive_boundaries(self):
+        for value in ('a-' * 63 + 'ab','sha256:'+'b'*64,'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'):
+            row=dict(self.record,tenant=value)
+            self.assertEqual(validate_fixture([row],tenant=value),[row])
+        missing = dict(self.record)
+        del missing['version']
+        self.assertInvalid(missing)
+        for wrong in ({},(),None,False,42):
+            with self.assertRaisesRegex(ValueError,'^invalid evidence$'):
+                validate_batch(wrong)
+        for wrong in ([],{},None,False,42):
+            with self.assertRaisesRegex(ValueError,'^invalid evidence$'):
+                validate_fixture([self.record],tenant=wrong)
 
     def test_key_order_independence(self):
         reordered = dict((k, self.record[k]) for k in reversed(list(self.record.keys())))

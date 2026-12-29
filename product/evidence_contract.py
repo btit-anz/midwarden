@@ -3,10 +3,12 @@
 
 Validation is structural only: a valid record is unauthenticated and does not
 prove provenance, authority, or enforcement. Caller code must supply the tenant
-from trusted context; it must not be taken from untrusted records.
+from trusted context; it must not be taken from untrusted records. Output is internal and linkable. Supply only opaque
+references, never raw credentials or personal data.
 """
 import json
 import re
+from owner_inventory import PLACEHOLDERS, _valid as valid_id
 
 REQUIRED = (
     'tenant', 'issuer', 'subject', 'identity', 'grant', 'route',
@@ -14,10 +16,8 @@ REQUIRED = (
 )
 VERSION = 'evidence-contract-v1'
 MAX_BATCH = 128
-PLACEHOLDERS = {'unknown', 'none', 'null', 'n/a', 'missing', '-'}
 _FIXED_ERROR = 'invalid evidence'
-_IDENT = re.compile(r'^[A-Za-z0-9._:-]{1,128}$')
-_SHA256 = re.compile(r'^sha256:[0-9a-f]{64}$')
+_SHA256 = re.compile(r'sha256:[0-9a-f]{64}')
 
 
 def _require(ok, reason=_FIXED_ERROR):
@@ -25,29 +25,24 @@ def _require(ok, reason=_FIXED_ERROR):
         raise ValueError(reason)
 
 
-def _text(value):
-    return type(value) is str and 0 < len(value) <= 128
-
-
-def _placeholder(value):
-    return type(value) is str and value.lower() in PLACEHOLDERS
-
-
-def _valid(value):
-    return _text(value) and value == value.strip() and value.isprintable() and _IDENT.fullmatch(value) is not None
-
-
 def _reference(value):
-    return _valid(value) or _SHA256.fullmatch(value) is not None
+    if type(value) is not str or not 0 < len(value) <= 128:
+        return False
+    name = value.casefold()
+    if name.startswith('sha256:'):
+        return _SHA256.fullmatch(value) is not None
+    if name in PLACEHOLDERS or name in ('akia','asia') or name.startswith(('token:', 'secret:', 'bearer:')):
+        return False
+    return valid_id(value)
 
 
 def validate_record(record):
     _require(type(record) is dict, _FIXED_ERROR)
-    _require(record.get('version', VERSION) == VERSION, _FIXED_ERROR)
+    _require(type(record.get('version')) is str and record['version'] == VERSION, _FIXED_ERROR)
     _require(set(record) == set(REQUIRED) | {'version'}, _FIXED_ERROR)
     for key in REQUIRED:
         value = record.get(key)
-        _require(_reference(value) and not _placeholder(value), _FIXED_ERROR)
+        _require(_reference(value), _FIXED_ERROR)
     return dict(record)
 
 
@@ -65,7 +60,7 @@ def validate_batch(batch):
 
 
 def validate_fixture(batch, *, tenant):
-    _require(_valid(tenant) and not _placeholder(tenant), _FIXED_ERROR)
+    _require(_reference(tenant), _FIXED_ERROR)
     validated = validate_batch(batch)
     for row in validated:
         _require(row['tenant'] == tenant, _FIXED_ERROR)
