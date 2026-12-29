@@ -13,8 +13,8 @@ class WithdrawalReplayTests(unittest.TestCase):
 
     def test_replays_primary_and_late_success(self):
         result = replay_withdrawal_evidence([self.primary_denial, self.late_success])
-        self.assertTrue(result['confirmed'])
-        self.assertEqual(result['status'], 'supported')
+        self.assertFalse(result['confirmed'])
+        self.assertEqual(result['status'], 'exception')
         self.assertEqual(result['primary'][0]['reason'], 'withdrawn')
         self.assertEqual(result['late'], [self.late_success])
         self.assertEqual(result['alternate'], [])
@@ -32,6 +32,14 @@ class WithdrawalReplayTests(unittest.TestCase):
         result = replay_withdrawal_evidence([self.primary_denial, duplicate, self.late_success])
         self.assertEqual(result['alternate'].count(self.alternate_success), 1)
         self.assertEqual(result['late'], [self.late_success])
+
+    def test_order_and_outage(self):
+        replay = replay_withdrawal_evidence
+        a, b = self.primary_denial, self.late_success
+        self.assertEqual(replay([a,b]), replay([b,a,b]))
+        self.assertTrue(replay([a])['confirmed'])
+        self.assertFalse(replay([a,self.gateway_outage])['confirmed'])
+        self.assertFalse(replay([a,self.alternate_success])['confirmed'])
 
     def test_invalid_inputs_rejected(self):
         for value in [None, {}, [dict(self.primary_denial, route='')], [dict(self.primary_denial, route=None)], 'bad']:

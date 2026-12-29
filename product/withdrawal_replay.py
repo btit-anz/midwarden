@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Replay withdrawal evidence across known routes without confirming outage cases."""
-import hashlib
+import hashlib, json
 
 
 def _clone(record):
@@ -30,39 +30,28 @@ def replay_withdrawal_evidence(events):
     if not records:
         return dict(status='unknown', primary=[], late=[], alternate=[], outage=False, confirmed=False, replay_id='0' * 64)
 
-    primary = []
-    late = []
-    alternate = []
-    outage = False
-    denial_at = None
-    seen = set()
-    for item in records:
-        stage = item.get('stage')
-        outcome = item.get('outcome')
-        route = item.get('route')
-        if not isinstance(route, str) or not route:
-            raise ValueError('invalid withdrawal evidence')
-        key = _route_key(item)
-        if key in seen:
-            continue
-        seen.add(key)
-        if stage == 'target' and outcome == 'denied' and item.get('reason') == 'withdrawn':
-            denial_at = item.get('at', 0) if denial_at is None else min(denial_at, item.get('at', 0))
-            primary.append(item)
-        elif stage == 'target' and outcome == 'success' and denial_at is not None and item.get('at', 0) >= denial_at:
-            late.append(item)
-        elif stage == 'target' and outcome == 'success':
-            alternate.append(item)
-        elif stage == 'gateway' and outcome == 'denied' and item.get('reason') == 'outage':
-            outage = True
-        else:
-            alternate.append(item)
 
-    replay_id = hashlib.sha256(str([(x.get('at'), x.get('route'), x.get('stage'), x.get('outcome')) for x in records]).encode()).hexdigest()
-    confirmed = bool(primary and not outage)
-    status = 'supported' if confirmed else 'inconclusive'
-    if late and not confirmed:
-        status = 'exception'
-    if alternate and not confirmed and not late:
-        status = 'path_only'
-    return dict(status=status, primary=primary, late=late, alternate=alternate, outage=outage, confirmed=confirmed, replay_id=replay_id)
+    unique = {}
+    for row in records:
+        if set(row) - {'stage','outcome','reason','route','credential','at'}:
+            raise ValueError('unexpected field')
+        for key in ('stage','outcome','route','credential'):
+            if type(row.get(key)) is not str or not row[key].strip():
+                raise ValueError('missing evidence')
+        if type(row.get('at')) is not int or row['at'] < 0 or type(row.get('reason','')) is not str:
+            raise ValueError('invalid timestamp or reason')
+        if row['stage'] not in ('target','gateway') or row['outcome'] not in ('success','denied'):
+            raise ValueError('invalid observation')
+        unique[json.dumps(row,sort_keys=True)] = row
+    rows = [unique[k] for k in sorted(unique,key=lambda k:(unique[k]['at'], k))]
+    primary = [r for r in rows if r['route']=='primary' and r['stage']=='target'
+               and r['outcome']=='denied' and r.get('reason')=='withdrawn']
+    outage = any(r.get('reason')=='outage' for r in rows)
+    alternate = [r for r in rows if r['route']!='primary']
+    late = [r for r in rows if primary and r['route']=='primary' and r['outcome']=='success'
+            and r['at'] >= primary[0]['at']]
+    conflict = any(r['outcome']=='success' and (not primary or r['at'] >= primary[0]['at']) for r in rows)
+    confirmed = bool(primary and not outage and not conflict)
+    status = 'exception' if conflict else 'supported' if confirmed else 'inconclusive'
+    return dict(status=status, primary=primary, late=late, alternate=alternate, outage=outage,
+                confirmed=confirmed, replay_id=hashlib.sha256(json.dumps(rows,sort_keys=True).encode()).hexdigest())
