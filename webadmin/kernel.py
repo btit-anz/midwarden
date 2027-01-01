@@ -83,19 +83,25 @@ def snapshot(c,source,rows,at,actor,observed=None):
         validate(f,at,TYPES)
         require((f['kind'],f['id']) not in seen)
         seen.add((f['kind'],f['id']))
-    previous=c.execute('SELECT asof,body,fingerprint FROM snapshots WHERE source=?',(source,)).fetchone()
+    previous=c.execute('SELECT asof,fingerprint FROM snapshots WHERE source=?',(source,)).fetchone()
     h=digest(rows)
-    if previous:
-        prior_rows=loads(previous[1])
-        prior_ids={(f['kind'],f['id']) for f in prior_rows}
-        current_ids=seen
-        if at<=previous[0]:
-            if at==previous[0]:require(previous[2]==h,'conflicting snapshot')
-            return False
-        require(prior_ids.issubset(current_ids) or current_ids.issubset(prior_ids) or prior_ids==current_ids,'coverage drift')
+    if previous and at<=previous[0]:
+        if at==previous[0]:require(previous[1]==h,'conflicting snapshot')
+        return False
     c.execute('INSERT OR REPLACE INTO snapshots VALUES(?,?,?,?,?)',(source,at,now,canonical(rows),h))
     journal(c,actor,'snapshot',source,dict(at=at,observed=observed,received=now,count=len(rows),digest=h))
     return True
+
+def population_digest(profile,rows):
+    members=sorted((x['kind'],x['id']) for x in rows)
+    require(len(set(members))==len(members),'duplicate facts')
+    return digest([profile['source'],profile['scope'],profile['scope_version'],members])
+
+def check_scope(profile,data):
+    if 'scope_version' in profile or 'population_digest' in profile:
+        version=profile.get('scope_version')
+        require(type(version) is str and version.strip() and data.get('scope_version')==version)
+        require(profile.get('population_digest')==population_digest(profile,data['facts']),'coverage drift')
 
 def event(c,actor,profile,d):
     require(d['specversion']=='1.0' and d['type']=='ai.midwarden.inventory.v1'
@@ -114,6 +120,7 @@ def event(c,actor,profile,d):
     data=d['data']
     require(data['complete'] is True and data['scope']==profile['scope'])
     require(all(x['kind'] in profile['kinds'] for x in data['facts']))
+    check_scope(profile,data)
     updated=snapshot(c,actor,data['facts'],at,actor,data['observed'])
     c.execute('INSERT INTO envelopes VALUES(?,?,?,?,?)',(actor,ref,at,now,h))
     journal(c,actor,'event',ref,dict(at=at,hash=h,updated=updated))
