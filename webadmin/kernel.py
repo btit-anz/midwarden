@@ -10,6 +10,7 @@ from rules import Evidence, truth
 import protocols
 
 SCHEMA="""
+CREATE TABLE IF NOT EXISTS rejected(source TEXT,id TEXT,hash TEXT,PRIMARY KEY(source,id));
 CREATE TABLE IF NOT EXISTS binding(source TEXT PRIMARY KEY, stamp INTEGER, accepted TEXT);
 CREATE TABLE IF NOT EXISTS snapshots(source TEXT PRIMARY KEY, asof INTEGER, received INTEGER, body TEXT, fingerprint TEXT);
 CREATE TABLE IF NOT EXISTS grants(id TEXT PRIMARY KEY, owner TEXT NOT NULL, creator TEXT, state INTEGER,
@@ -118,6 +119,10 @@ def event(c,actor,profile,d):
     if old:
         require(old[0]==h,'event collision')
         return dict(duplicate=True)
+    rejected=c.execute('SELECT hash FROM rejected WHERE source=? AND id=?',(actor,ref)).fetchone()
+    if rejected:
+        require(rejected[0]==h,'event collision')
+        return dict(drift=True,duplicate=True)
     data=d['data']
     scoped='scope_version' in profile
     if scoped:
@@ -127,14 +132,20 @@ def event(c,actor,profile,d):
             require(data.get('complete') is True and data.get('scope')==profile['scope'])
             check_scope(profile,data)
         except (KeyError,ValueError,TypeError):
-            c.execute('INSERT OR REPLACE INTO binding VALUES(?,?,NULL)',(actor,max(at,prior[0] if prior else 0)))
+            c.execute('INSERT INTO rejected VALUES(?,?,?)',(actor,ref,h))
+            if not prior or at>=prior[0]:
+                c.execute('INSERT OR REPLACE INTO binding VALUES(?,?,NULL)',(actor,at))
             journal(c,actor,'scope_drift',ref,dict(reason='population mismatch'))
             return dict(drift=True)
-        if prior and at<=prior[0]:
-            return dict(updated=False,duplicate=False)
+
     require(data['complete'] is True and data['scope']==profile['scope'])
     require(all(x['kind'] in profile['kinds'] for x in data['facts']))
-    updated=snapshot(c,actor,data['facts'],at,actor,data['observed'])
+    if scoped and prior and at<=prior[0]:
+        saved=c.execute('SELECT asof,fingerprint FROM snapshots WHERE source=?',(actor,)).fetchone()
+        if saved and at==saved[0]:require(saved[1]==digest(data['facts']),'conflicting snapshot')
+        updated=False
+    else:
+        updated=snapshot(c,actor,data['facts'],at,actor,data['observed'])
     if updated:
         c.execute('DELETE FROM binding WHERE source=?',(actor,))
         if scoped:

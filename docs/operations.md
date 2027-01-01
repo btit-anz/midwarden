@@ -115,3 +115,5 @@ print(hashlib.sha256(json.dumps(["urn:mw:local","workloads","v1",members],ensure
 ```
 
 Use unique kind/id pairs. This checks membership only. It cannot establish true completeness or verify attributes. For approved changes rotate the nonblank scope_version (1–128 characters) and digest together, restart and submit a complete newer snapshot with matching data.scope_version. Drift makes coverage partial and increments source_shortfalls until recovery. Unversioned profiles retain the previous behavior.
+
+Rejected drift returns HTTP 400 and records scope_drift once in the audit feed and integrity journal. Older drift cannot invalidate a newer binding. Equal-time drift blocks access. Reusing an event ID with different content is invalid. A newer complete matching event with a fresh ID restores coverage.

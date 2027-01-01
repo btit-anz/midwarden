@@ -90,6 +90,11 @@ class EventTests(unittest.TestCase):
         d['data']['facts'].reverse()
         self.assertTrue(self.post('/events',d,'source')['updated'])
         check(True)
+        stale=self.message('bad',1)
+        stale['data']['facts'].pop()
+        self.post('/events',stale,'source',400)
+        self.post('/events',dict(stale,id='late'),'source',400)
+        check(True)
         self.configure(scope_version='v2')
         check(False)
         self.assertTrue(self.post('/events',d,'source')['duplicate'])
@@ -101,3 +106,97 @@ class EventTests(unittest.TestCase):
         check(False)
         self.assertTrue(self.post('/events',d,'source')['updated'])
         check(True)
+    def _dispatch_floor(self,when):
+        from unittest.mock import patch
+        self.configure()
+        settings=self.module.settings
+        settings['mode']='enforce'
+        settings['routes']['internal'].update(enabled=True,mcp={})
+
+        token=self.issue()
+        calls=[]
+        def drop():
+            with self.module.db() as c:
+                d=self.message('drop',1)
+                d['data']['facts'].pop()
+                self.assertTrue(kernel.event(c,'source',settings['sources']['source'],d)['drift'])
+        def send(method,arguments):
+            calls.append(method)
+            if when=='during':drop()
+            return {'content':[{'text':'fixture'}]}
+        def rpc(*args):
+            if when=='before':drop()
+            return {'summary':'a'*64},send
+        with patch.object(self.module.protocols,'rpc',rpc):
+            answer=self.post('/invoke',self.request,token=token,status=200 if when=='never' else 403)
+        self.assertEqual(calls,[] if when=='before' else ['tools/call'])
+        with self.module.db() as c:
+            phase=c.execute('SELECT phase FROM tasks').fetchone()[0]
+        self.assertEqual(phase,dict(before='denied',during='withheld',never='released')[when])
+        self.assertEqual('result' in answer,when=='never')
+        self.assertIs(answer['decision'],when=='never')
+
+    def test_before_dispatch(self):self._dispatch_floor('before')
+    def test_during_dispatch(self):self._dispatch_floor('during')
+    def test_covered_dispatch(self):self._dispatch_floor('never')
+
+
+    def test_replay(self):
+        self.configure()
+        self.ingest()
+        same=self.message('same')
+        self.assertFalse(self.post('/events',same,'source')['updated'])
+        changed=self.message('changed')
+        changed['data']['facts'][0]['state']='disabled'
+        self.post('/events',changed,'source',400)
+        old=self.message('older',-1)
+        for row in old['data']['facts']:row['at']-=1
+        self.assertFalse(self.post('/events',old,'source')['updated'])
+        self.assertTrue(self.post('/events',old,'source')['duplicate'])
+        self.post('/events',self.message('older'),'source',400)
+        with self.module.db() as c:
+            self.assertEqual(c.execute("SELECT fingerprint FROM snapshots WHERE source='source'").fetchone()[0],kernel.digest(same['data']['facts']))
+
+    def test_monitor(self):
+        import runpy,sys
+        from unittest.mock import patch
+        self.configure()
+        self.ingest()
+        base=json.loads((Path(os.environ['MW_STATE'])/'config.json').read_text())['url']
+        bad=self.message('bad',1)
+        bad['data']['facts'].pop()
+        for _ in range(2):self.assertEqual(self.post('/events',bad,'source',400),{'drift':True})
+        self.post('/events',self.message('bad',2),'source',400)
+        with self.module.db() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM history WHERE action='scope_drift'").fetchone()[0],1)
+            self.assertTrue(kernel.verify(c)['valid'])
+        events=self.client.get('/api/v1/events',base_url=base,headers={'Authorization':'Bearer monitor'}).json['events']
+        self.assertEqual(sum(e['action']=='scope_drift' for e in events),1)
+        spec=json.loads((Path(__file__).resolve().parents[1]/'docs/openapi.json').read_text())['paths']
+        def schema(path,status):
+            return spec[path]['post']['responses'][status]['content']['application/json']['schema']
+        self.assertEqual(schema('/events','400')['properties']['drift']['enum'],[True])
+        for expected in (1,0):
+            if not expected:self.post('/events',self.message('restore',2),'source')
+            cov=next(x for x in self.post('coverage',{})['items'] if x['id']=='source')
+            self.assertIs(cov['shortfall'],bool(expected))
+            self.assertIs(cov['partial'],bool(expected))
+            fields=schema('/api/v1/coverage','200')['properties']['items']['items']
+            self.assertTrue(set(fields['required'])<=cov.keys())
+            self.assertEqual(fields['properties']['shortfall']['type'],'boolean')
+            summary=self.post('summary',{})
+            self.assertEqual(summary['source_shortfalls'],expected)
+            base=json.loads((Path(os.environ['MW_STATE'])/'config.json').read_text())['url']
+            self.assertEqual(self.client.get('/metrics',base_url=base).status_code,401)
+            response=self.client.get('/metrics',base_url=base,headers={'Authorization':'Bearer monitor'})
+            self.assertEqual(response.status_code,200)
+            self.assertIn('midwarden_source_shortfalls '+str(expected),response.text.splitlines())
+            cli=runpy.run_path(str(Path(__file__).resolve().parents[1]/'product/cli.py'))
+            env=cli['main'].__globals__
+            env['settings']['principals']['operator']={'token':'fixture'}
+            env['client']=lambda url,*a: dict(held=[],integrity=dict(valid=True)) if url.endswith('maintain') else dict(summary,current=1,sources=1,critical=0)
+            with patch.object(sys,'argv',['mwctl','maintenance']):
+                if expected:
+                    with self.assertRaises(SystemExit) as caught:cli['main']()
+                    self.assertEqual(caught.exception.code,2)
+                else:cli['main']()

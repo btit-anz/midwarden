@@ -29,7 +29,7 @@
                     "source_shortfalls": {
                       "type": "integer",
                       "minimum": 0,
-                      "description": "Sources below a configured record minimum, including missing sources. Freshness is independent."
+                      "description": "Sources below a configured record minimum, including missing sources, or with scope drift or a missing approved snapshot. Freshness is independent."
                     }
                   }
                 }
@@ -242,7 +242,7 @@
                         "properties": {
                           "shortfall": {
                             "type": "boolean",
-                            "description": "At least one configured population floor was missed."
+                            "description": "A configured floor was missed, scope drift was detected or an approved snapshot is missing."
                           },
                           "partial": {
                             "type": "boolean",
@@ -1415,6 +1415,10 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid event or scope drift. A drift response has drift=true. Older drift is audited without replacing newer coverage.",
+            "content": {"application/json":{"schema":{"type":"object","properties":{"drift":{"type":"boolean","enum":[true]}}}}}
           },
           "default": {
             "description": "Invalid input, denied access, stale version or unavailable dependency. Check the audit record before retrying."

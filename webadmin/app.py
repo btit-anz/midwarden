@@ -186,7 +186,8 @@ def login():
             c.execute("DELETE FROM failures WHERE stamp<?",(time.time()-60,))
             if c.execute("SELECT count(*) FROM failures").fetchone()[0]>=8:
                 abort(429)
-            good=equal(cfg["local_token"],request.form.get("token"))
+            submitted=request.form.get("token")
+            good=equal(cfg["local_token"],submitted)
             if not good:
                 c.execute("INSERT INTO failures VALUES(?)",(time.time(),))
                 write(c,"login_failed")
@@ -212,10 +213,10 @@ def callback():
     if not oidc:
         abort(404)
     try:
-        token=provider.authorize_access_token()
-        if not token.get("id_token"):
+        response=provider.authorize_access_token()
+        if not response.get("id_token"):
             raise ValueError("Missing ID token")
-        claims=token["userinfo"]
+        claims=response["userinfo"]
         role=role_for(claims)
     except Exception:
         log("oidc_failed")
@@ -397,7 +398,9 @@ def ingest():
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
         result=k.event(c,g.actor,settings['sources'][g.actor],body())
-        if result.get('drift'):return jsonify(result),400
+        if result.get('drift'):
+            if not result.get('duplicate'):write(c,'scope_drift',g.actor)
+            return jsonify(drift=True),400
         write(c,'event',g.actor)
     return jsonify(result)
 
