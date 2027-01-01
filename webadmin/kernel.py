@@ -75,7 +75,7 @@ def inventory():
         except (OSError,RuntimeError):continue
     return list(rows.values())
 
-def snapshot(c,source,rows,at,actor,observed=None):
+def snapshot(c,source,rows,at,actor,observed=None,*,blocked_through=None):
     now=clock()
     require(type(rows) is list and 0<=len(rows)<=25000 and type(at) is int and 0<at<=now+5)
     observed=now if observed is None else observed
@@ -83,6 +83,7 @@ def snapshot(c,source,rows,at,actor,observed=None):
     seen=set()
     for f in rows:
         validate(f,at,TYPES)
+        if blocked_through is not None:require(f["at"]<=f.get("observed",f["at"])<=at)
         require((f['kind'],f['id']) not in seen)
         seen.add((f['kind'],f['id']))
     previous=c.execute('SELECT asof,fingerprint FROM snapshots WHERE source=?',(source,)).fetchone()
@@ -90,6 +91,7 @@ def snapshot(c,source,rows,at,actor,observed=None):
     if previous and at<=previous[0]:
         if at==previous[0]:require(previous[1]==h,'conflicting snapshot')
         return False
+    if blocked_through is not None and at<=blocked_through:return False
     c.execute('INSERT OR REPLACE INTO snapshots VALUES(?,?,?,?,?)',(source,at,now,canonical(rows),h))
     journal(c,actor,'snapshot',source,dict(at=at,observed=observed,received=now,count=len(rows),digest=h))
     return True
@@ -135,17 +137,14 @@ def event(c,actor,profile,d):
             c.execute('INSERT INTO rejected VALUES(?,?,?)',(actor,ref,h))
             if not prior or at>=prior[0]:
                 c.execute('INSERT OR REPLACE INTO binding VALUES(?,?,NULL)',(actor,at))
-            journal(c,actor,'scope_drift',ref,dict(reason='population mismatch'))
+            journal(c,actor,'scope_drift',ref,dict(reason='scope validation failed'))
             return dict(drift=True)
 
     require(data['complete'] is True and data['scope']==profile['scope'])
     require(all(x['kind'] in profile['kinds'] for x in data['facts']))
-    if scoped and prior and at<=prior[0]:
-        saved=c.execute('SELECT asof,fingerprint FROM snapshots WHERE source=?',(actor,)).fetchone()
-        if saved and at==saved[0]:require(saved[1]==digest(data['facts']),'conflicting snapshot')
-        updated=False
-    else:
-        updated=snapshot(c,actor,data['facts'],at,actor,data['observed'])
+    if scoped:require(type(data.get('observed')) is int)
+    updated=snapshot(c,actor,data['facts'],at,actor,data['observed'],
+                     blocked_through=(prior[0] if prior else 0) if scoped else None)
     if updated:
         c.execute('DELETE FROM binding WHERE source=?',(actor,))
         if scoped:

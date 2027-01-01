@@ -54,7 +54,7 @@ class EventTests(unittest.TestCase):
             with self.assertRaises(ValueError):kernel._trusted_minimum_by_kind(p)
     def test_bad_events(self):
         self.configure()
-        for n in range(8):
+        for n in range(11):
             d=self.message('bad'+str(n))
             data=d['data']
             rows=data['facts']
@@ -66,11 +66,17 @@ class EventTests(unittest.TestCase):
             if n==5:rows[0]['id']='other'
             if n==6:rows.append(rows[0])
             if n==7:rows[0]['kind']='link'
+            if n==8:data['complete']=False
+            if n==9:data['scope']='wrong'
+            if n==10:data['facts']=[None]
             self.post('/events',d,'source',400)
         with self.module.db() as c:
             for table in ('snapshots','envelopes'):
                 self.assertEqual(c.execute("SELECT count(*) FROM "+table+" WHERE source='source'").fetchone()[0],0)
-            self.assertEqual(c.execute("SELECT count(*) FROM history WHERE action='scope_drift'").fetchone()[0],8)
+            self.assertEqual(c.execute("SELECT count(*) FROM history WHERE action='scope_drift'").fetchone()[0],11)
+            self.assertEqual(c.execute("SELECT count(*) FROM audit WHERE action='scope_drift'").fetchone()[0],11)
+            for row in c.execute("SELECT data FROM history WHERE action='scope_drift'"):
+                self.assertEqual(json.loads(row[0]),{'reason':'scope validation failed'})
             self.assertTrue(kernel.verify(c)['valid'])
     def test_enforcement(self):
         self.configure()
@@ -79,6 +85,14 @@ class EventTests(unittest.TestCase):
         def check(ok):
             self.assertIs(self.post('/invoke',self.request,token=token,status=200 if ok else 403)['decision'],ok)
             self.assertIs(self.post('/access/v1/evaluation',policy,'policy')['decision'],ok)
+        check(True)
+        equal=self.message('equal',0)
+        equal['data']['facts'].pop()
+        self.assertTrue(self.post('/events',equal,'source',400)['drift'])
+        check(False)
+        self.assertFalse(self.post('/events',self.message('same'),'source')['updated'])
+        check(False)
+        self.assertTrue(self.post('/events',self.message('recover',1),'source')['updated'])
         check(True)
         d=self.message('bad',1)
         d['data']['facts'].pop()
@@ -200,3 +214,37 @@ class EventTests(unittest.TestCase):
                     with self.assertRaises(SystemExit) as caught:cli['main']()
                     self.assertEqual(caught.exception.code,2)
                 else:cli['main']()
+
+    def test_validate_before_ignoring(self):
+        self.configure()
+        self.ingest()
+        def state():
+            with self.module.db() as c:
+                return [[tuple(r) for r in c.execute('SELECT * FROM '+table)] for table in
+                        ('history','binding','snapshots','envelopes','rejected')]
+        for phase in (0,1):
+            if phase:
+                drift=self.message('drift',2)
+                drift['data']['facts'].pop()
+                self.post('/events',drift,'source',400)
+            before=state()
+            for n in range(9):
+                offset=1 if phase else -1
+                d=self.message('invalid%d-%d'%(phase,n),offset)
+                data=d['data']
+                for row in data['facts']:row['at']=self.t+offset
+                f=data['facts'][0]
+                if n==0:del data['observed']
+                if n==1:data['observed']='bad'
+                if n==2:data['observed']-=1
+                if n==3:data['observed']+=3600
+                if n==4:f['state']='bogus'
+                if n==5:del f['state']
+                if n==6:f['extra']='bad'
+                if n==7:f['at']+=1
+                if n==8:data['observed']=None
+                self.post('/events',d,'source',400)
+                self.assertEqual(state(),before)
+            valid=self.message('valid%d'%phase,offset)
+            for row in valid['data']['facts']:row['at']=self.t+offset
+            self.assertFalse(self.post('/events',valid,'source')['updated'])
