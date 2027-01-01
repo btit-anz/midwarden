@@ -397,6 +397,7 @@ def ingest():
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
         result=k.event(c,g.actor,settings['sources'][g.actor],body())
+        if result.get('drift'):return jsonify(result),400
         write(c,'event',g.actor)
     return jsonify(result)
 

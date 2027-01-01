@@ -45,6 +45,7 @@ py="$stage/venv/bin/python"
 (cd "$stage/product" && PYTHONPATH="$stage/evidence-v4" "$py" -B -m unittest test_withdrawal_replay) || die "Withdrawal replay acceptance failed"
 (cd "$stage/product" && PYTHONPATH="$stage/evidence-v4" "$py" -B -m unittest test_evidence_contract test_fix_c420d800cb3e) || die "Evidence contract acceptance failed"
 (cd "$stage/webadmin" && "$py" -B -m unittest test_receipt_report) || die "Receipt report acceptance failed"
+(cd "$stage/webadmin" && "$py" -B -m unittest test_scope_drift) || die "Scope drift acceptance failed"
 if [[ "$mode" == check ]]; then echo "Validated $stage"; exit 0; fi
 if [[ "$mode" == auto ]]; then
   if systemctl --user show-environment >/dev/null 2>&1; then mode=service; else mode=foreground; fi

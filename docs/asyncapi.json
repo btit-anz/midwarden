@@ -39,6 +39,7 @@
               "data": {
                 "type": "object",
                 "properties": {
+                  "scope_version": {"type":"string","minLength":1,"maxLength":128,"pattern":"\\S","description":"Required for a versioned source. Must equal its approved version."},
                   "scope": {
                     "type": "string",
                     "minLength": 1,

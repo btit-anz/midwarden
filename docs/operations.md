@@ -98,3 +98,20 @@ independently before relying on it. Missing, invalid and mismatched references
 count as unknown. Absent and empty lists intentionally mean zero configured
 rows. Null, non-list inputs and lists over 1000 rows set invalid_batch to true
 and both counts to zero. None of these counts establishes enforcement.
+
+## Versioned inventory
+
+Example source profile for two assets
+```json
+{"ttl":600,"gate":true,"partial":false,"scope":"workloads","source":"urn:mw:local","kinds":["asset","link"],"scope_version":"v1","population_digest":"ecc2d5dd1f95b0e98ca5dfd681de7f9e4d8e1cbc49c898a75096961af3c5250b"}
+```
+
+Set both fields together on a gated source. Generate the lowercase SHA-256 digest from an independently approved roster, never from the incoming event.
+
+```python
+import hashlib, json
+members = sorted([["asset","service"], ["asset","second"]])
+print(hashlib.sha256(json.dumps(["urn:mw:local","workloads","v1",members],ensure_ascii=True,separators=(",",":")).encode("utf-8")).hexdigest())
+```
+
+Use unique kind/id pairs. This checks membership only. It cannot establish true completeness or verify attributes. For approved changes rotate the nonblank scope_version (1–128 characters) and digest together, restart and submit a complete newer snapshot with matching data.scope_version. Drift makes coverage partial and increments source_shortfalls until recovery. Unversioned profiles retain the previous behavior.

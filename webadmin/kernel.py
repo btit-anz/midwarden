@@ -10,6 +10,7 @@ from rules import Evidence, truth
 import protocols
 
 SCHEMA="""
+CREATE TABLE IF NOT EXISTS binding(source TEXT PRIMARY KEY, stamp INTEGER, accepted TEXT);
 CREATE TABLE IF NOT EXISTS snapshots(source TEXT PRIMARY KEY, asof INTEGER, received INTEGER, body TEXT, fingerprint TEXT);
 CREATE TABLE IF NOT EXISTS grants(id TEXT PRIMARY KEY, owner TEXT NOT NULL, creator TEXT, state INTEGER,
  version INTEGER, spec TEXT, registered INTEGER, due INTEGER, expires INTEGER, keyhash TEXT, reviewer TEXT);
@@ -118,10 +119,26 @@ def event(c,actor,profile,d):
         require(old[0]==h,'event collision')
         return dict(duplicate=True)
     data=d['data']
+    scoped='scope_version' in profile
+    if scoped:
+        prior=c.execute('SELECT stamp FROM binding WHERE source=?',(actor,)).fetchone()
+        try:
+            require(type(data) is dict and type(data.get('facts')) is list and len(data['facts'])<=25000)
+            require(data.get('complete') is True and data.get('scope')==profile['scope'])
+            check_scope(profile,data)
+        except (KeyError,ValueError,TypeError):
+            c.execute('INSERT OR REPLACE INTO binding VALUES(?,?,NULL)',(actor,max(at,prior[0] if prior else 0)))
+            journal(c,actor,'scope_drift',ref,dict(reason='population mismatch'))
+            return dict(drift=True)
+        if prior and at<=prior[0]:
+            return dict(updated=False,duplicate=False)
     require(data['complete'] is True and data['scope']==profile['scope'])
     require(all(x['kind'] in profile['kinds'] for x in data['facts']))
-    check_scope(profile,data)
     updated=snapshot(c,actor,data['facts'],at,actor,data['observed'])
+    if updated:
+        c.execute('DELETE FROM binding WHERE source=?',(actor,))
+        if scoped:
+            c.execute('INSERT INTO binding VALUES(?,?,?)',(actor,at,profile['population_digest']))
     c.execute('INSERT INTO envelopes VALUES(?,?,?,?,?)',(actor,ref,at,now,h))
     journal(c,actor,'event',ref,dict(at=at,hash=h,updated=updated))
     return dict(updated=updated,duplicate=False)
@@ -131,7 +148,14 @@ def _trusted_minimum_by_kind(profile):
     A lower bound detects some scope loss, never proves completeness.
     """
     require(type(profile) is dict and set(profile)<=set(
-        'source scope kinds ttl partial gate stages limitNote minimumByKind'.split()))
+        'source scope kinds ttl partial gate stages limitNote minimumByKind scope_version population_digest'.split()))
+    if 'scope_version' in profile or 'population_digest' in profile:
+        require(profile.get('gate') is True)
+        for key in ('source','scope','scope_version'):
+            value=profile.get(key)
+            require(type(value) is str and value.strip() and len(value)<=128)
+        value=profile.get('population_digest')
+        require(type(value) is str and re.fullmatch('[0-9a-f]{64}',value))
     for flag in ('gate','partial'):
         if flag in profile:require(type(profile[flag]) is bool)
     for name in ('scope','limitNote'):
@@ -177,10 +201,16 @@ def facts(c,settings,evaluate):
             require(f['kind'] in p['kinds'])
             counts[f['kind']]+=1
         shortfall=any(counts[kind]<n for kind,n in floors.items())
+        drift=False
+        if 'scope_version' in p:
+            bound=c.execute('SELECT stamp,accepted FROM binding WHERE source=?',(name,)).fetchone()
+            drift=not (row and bound and bound[0]==row['asof'] and bound[1]==p['population_digest']==population_digest(p,rows))
+            shortfall=shortfall or drift
         partial=p.get('partial',True) is not False or shortfall
         limit_note=p.get('limitNote','This source covers only the configured population.')
         if shortfall:
             limit_note='This source is incomplete for configured population floors.'
+        if drift:limit_note="Scope drift or missing approved snapshot."
         coverage.append(dict(id=name,kinds=p['kinds'],stages=p.get('stages',[]),at=row['asof'] if row else 0,
             received=row['received'] if row else 0,status=status,partial=partial,shortfall=shortfall,count=len(rows),
             records=len(rows),gate=p.get('gate',False),limitNote=limit_note,conflict=False,scope=p.get('scope',name)))
