@@ -83,11 +83,16 @@ def snapshot(c,source,rows,at,actor,observed=None):
         validate(f,at,TYPES)
         require((f['kind'],f['id']) not in seen)
         seen.add((f['kind'],f['id']))
-    previous=c.execute('SELECT asof,fingerprint FROM snapshots WHERE source=?',(source,)).fetchone()
+    previous=c.execute('SELECT asof,body,fingerprint FROM snapshots WHERE source=?',(source,)).fetchone()
     h=digest(rows)
-    if previous and at<=previous[0]:
-        if at==previous[0]:require(previous[1]==h,'conflicting snapshot')
-        return False
+    if previous:
+        prior_rows=loads(previous[1])
+        prior_ids={(f['kind'],f['id']) for f in prior_rows}
+        current_ids=seen
+        if at<=previous[0]:
+            if at==previous[0]:require(previous[2]==h,'conflicting snapshot')
+            return False
+        require(prior_ids.issubset(current_ids) or current_ids.issubset(prior_ids) or prior_ids==current_ids,'coverage drift')
     c.execute('INSERT OR REPLACE INTO snapshots VALUES(?,?,?,?,?)',(source,at,now,canonical(rows),h))
     journal(c,actor,'snapshot',source,dict(at=at,observed=observed,received=now,count=len(rows),digest=h))
     return True
